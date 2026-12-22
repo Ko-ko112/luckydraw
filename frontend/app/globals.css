@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+@theme {
+  --color-pine: #0d3b33;
+  --color-pine-deep: #082a25;
+  --color-pine-soft: #1a5449;
+  --color-paper: #fff6e0;
+  --color-verm: #d63c27;
+  --color-gold: #f5b83d;
+  --color-ink: #17332d;
+  --color-muted: #5a6d68;
+  --color-line: #d5dedb;
+  --color-wash: #f2f6f4;
+  --font-sans: "IBM Plex Sans Thai", system-ui, sans-serif;
+  --font-display: "Chonburi", "IBM Plex Sans Thai", serif;
+}
+
+body {
+  background: var(--color-wash);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+button:not(:disabled) { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--color-gold); outline-offset: 2px; }
+
+@layer components {
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-white px-4 py-2 font-semibold whitespace-nowrap transition-colors hover:bg-wash disabled:opacity-45; }
+  .btn-main { @apply border-pine bg-pine text-white hover:bg-pine-soft; }
+  .btn-danger { @apply border-verm/40 text-verm hover:bg-verm/10; }
+  .btn-sm { @apply px-3 py-1 text-sm; }
+  .field { @apply w-full rounded-lg border border-line bg-white px-3 py-2; }
+  .panel { @apply rounded-xl border border-line bg-white; }
+  .table { @apply w-full text-left; }
+  .table th { @apply border-b border-line px-4 py-2 text-sm font-semibold whitespace-nowrap text-muted; }
+  .table td { @apply border-b border-line/60 px-4 py-2 align-middle; }
+}
+
+/* ---------- เวที: ทุกขนาดอิงจอ เพื่อให้เต็มโปรเจกเตอร์ทุกความละเอียด ---------- */
+.stage {
+  --u: min(1vw, 1.7778vh); /* 1% ของความกว้างจอ 16:9 */
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+  color: var(--color-paper);
+  background: radial-gradient(ellipse 75% 65% at 50% 48%, var(--color-pine-soft), var(--color-pine) 55%, var(--color-pine-deep));
+}
+.stage-head { text-align: center; padding: calc(var(--u) * 1.2) calc(var(--u) * 4) 0; }
+.stage-head h1 { font-family: var(--font-display); font-size: calc(var(--u) * 1.8); line-height: 1.5; }
+.stage-head span { color: var(--color-gold); }
+
+/* ฉลากกระดาษ มีรอยบากครึ่งวงกลมสองข้าง */
+.ticket {
+  --notch: calc(var(--s) * 0.42);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-size: var(--s);
+  line-height: 1.45;
+  text-align: center;
+  padding: 0.4em 1em;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  mask: radial-gradient(circle at 0 50%, #0000 var(--notch), #000 calc(var(--notch) + 0.5px)) left / 51% 100% no-repeat,
+    radial-gradient(circle at 100% 50%, #0000 var(--notch), #000 calc(var(--notch) + 0.5px)) right / 51% 100% no-repeat;
+}
+.ticket b { font-family: var(--font-display); font-weight: 400; }
+.ticket b span { display: inline-block; white-space: nowrap; }
+.ticket small { font-size: max(0.55em, calc(var(--u) * 0.85)); color: var(--color-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ticket.out { opacity: 0.4; }
+.ticket.out b { text-decoration: line-through; }
+.ticket.rolling b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ticket.reveal { animation: reveal 0.55s cubic-bezier(0.2, 1.3, 0.4, 1) backwards; }
+  @keyframes reveal { from { opacity: 0; transform: scaleY(0.1); } }
+}
