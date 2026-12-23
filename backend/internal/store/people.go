@@ -48,7 +48,7 @@ func (s *Store) SaveEmployee(e Employee) error {
 	if err := e.clean(); err != nil {
 		return err
 	}
-	return s.tx(func(t *sql.Tx) error {
+	return s.tx(func(t *txn) error {
 		var res sql.Result
 		var err error
 		if e.ID == 0 {
@@ -72,7 +72,7 @@ func (s *Store) SaveEmployee(e Employee) error {
 }
 
 func (s *Store) DeleteEmployee(id int64) error {
-	return s.tx(func(t *sql.Tx) error {
+	return s.tx(func(t *txn) error {
 		var code, name string
 		err := t.QueryRow(`SELECT code,name FROM employees WHERE id=?`, id).Scan(&code, &name)
 		if missing(err) {
@@ -96,7 +96,7 @@ func (s *Store) DeleteEmployee(id int64) error {
 }
 
 func (s *Store) ClearEmployees() error {
-	return s.tx(func(t *sql.Tx) error {
+	return s.tx(func(t *txn) error {
 		var n int
 		if err := t.QueryRow(`SELECT (SELECT COUNT(*) FROM winners)+(SELECT COUNT(*) FROM chain)`).Scan(&n); err != nil {
 			return err
@@ -115,7 +115,7 @@ func (s *Store) ClearEmployees() error {
 
 // ImportEmployees เพิ่มหรืออัปเดตตามรหัสพนักงาน โดยไม่เปลี่ยนสิทธิ์ของคนที่มีอยู่เดิม
 func (s *Store) ImportEmployees(list []Employee) (added, updated int, err error) {
-	err = s.tx(func(t *sql.Tx) error {
+	err = s.tx(func(t *txn) error {
 		for _, e := range list {
 			if err := e.clean(); err != nil {
 				return err
@@ -193,7 +193,7 @@ func (s *Store) SavePrize(p Prize) error {
 	case p.Batch < 1 || p.Batch > MaxBatch:
 		return conflict("จำนวนที่จับต่อครั้งต้องอยู่ระหว่าง 1-%d", MaxBatch)
 	}
-	return s.tx(func(t *sql.Tx) error {
+	return s.tx(func(t *txn) error {
 		if p.ID == 0 {
 			if _, err := t.Exec(`INSERT INTO prizes(name,description,sponsor,quantity,batch,sort_order) VALUES(?,?,?,?,?,?)`,
 				p.Name, p.Description, p.Sponsor, p.Quantity, p.Batch, p.SortOrder); err != nil {
@@ -218,7 +218,7 @@ func (s *Store) SavePrize(p Prize) error {
 
 // SetPrizeImage คืนชื่อไฟล์รูปเดิมเพื่อให้ผู้เรียกลบทิ้ง
 func (s *Store) SetPrizeImage(id int64, file string) (old string, err error) {
-	err = s.tx(func(t *sql.Tx) error {
+	err = s.tx(func(t *txn) error {
 		p, err := getPrize(t, id)
 		if err != nil {
 			return err
@@ -231,7 +231,7 @@ func (s *Store) SetPrizeImage(id int64, file string) (old string, err error) {
 }
 
 func (s *Store) DeletePrize(id int64) (image string, err error) {
-	err = s.tx(func(t *sql.Tx) error {
+	err = s.tx(func(t *txn) error {
 		p, err := getPrize(t, id)
 		if err != nil {
 			return err

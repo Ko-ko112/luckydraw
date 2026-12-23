@@ -19,7 +19,7 @@ export default function SettingsTab() {
         </form>
         <form className="panel space-y-4 p-6" onSubmit={async (e) => {
           e.preventDefault();
-          if (await run(() => api("/reset", "POST", { confirm: word }), "ล้างผลรางวัลแล้ว และสำรองข้อมูลเดิมไว้ในโฟลเดอร์ data")) setWord("");
+          if (await run(() => api("/reset", "POST", { confirm: word }), "ล้างผลรางวัลแล้ว และสำรองข้อมูลเดิมไว้แล้ว")) setWord("");
         }}>
           <h2 className="font-semibold">ล้างผลรางวัลทั้งหมด</h2>
           <p className="text-sm text-muted">ล้างทั้งรางวัลธรรมดาและรางวัลพิเศษ ใช้หลังซ้อมระบบเสร็จ รายชื่อและของรางวัลยังอยู่ครบ ระบบสำรองฐานข้อมูลเดิมให้ก่อนล้าง</p>

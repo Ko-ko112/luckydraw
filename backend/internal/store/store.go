@@ -3,14 +3,12 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
-
-	_ "modernc.org/sqlite"
 )
 
 // UserError คือข้อผิดพลาดที่แสดงให้ผู้ใช้เห็นได้โดยตรง
@@ -25,8 +23,8 @@ func conflict(format string, a ...any) error { return &UserError{Msg: fmt.Sprint
 func notFound(msg string) error              { return &UserError{NotFound: true, Msg: msg} }
 
 type Store struct {
-	db  *sql.DB
-	dir string
+	db  conn
+	dir string // เฉพาะ SQLite
 }
 
 const schema = `
@@ -36,7 +34,7 @@ CREATE TABLE IF NOT EXISTS employees (
   name       TEXT NOT NULL,
   department TEXT NOT NULL DEFAULT '',
   position   TEXT NOT NULL DEFAULT '',
-  active     INTEGER NOT NULL DEFAULT 1
+  active     INTEGER NOT NULL DEFAULT TRUE
 );
 CREATE TABLE IF NOT EXISTS prizes (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -74,45 +72,13 @@ CREATE TABLE IF NOT EXISTS audit (
   detail TEXT NOT NULL
 );`
 
-func Open(dir string) (*Store, error) {
-	if err := os.MkdirAll(filepath.Join(dir, "uploads"), 0o755); err != nil {
-		return nil, err
-	}
-	dsn := "file:" + filepath.ToSlash(filepath.Join(dir, "luckydraw.db")) +
-		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)"
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, err
-	}
-	// connection เดียว: ทุก transaction เรียงคิวกัน จึงจับรางวัลซ้อนกันไม่ได้
-	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return &Store{db: db, dir: dir}, nil
-}
+func (s *Store) Close() error { return s.db.Close() }
 
-func (s *Store) Close() error      { return s.db.Close() }
-func (s *Store) UploadDir() string { return filepath.Join(s.dir, "uploads") }
-func now() string                  { return time.Now().Format(time.RFC3339) }
-func isUnique(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint")
-}
+// เซิร์ฟเวอร์คลาวด์ใช้เวลา UTC จึงกำหนดเวลาไทยเอง
+var thai = time.FixedZone("ICT", 7*3600)
 
-func (s *Store) tx(fn func(*sql.Tx) error) error {
-	t, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer t.Rollback()
-	if err := fn(t); err != nil {
-		return err
-	}
-	return t.Commit()
-}
-
-func logAudit(t *sql.Tx, action, format string, a ...any) error {
+func now() string { return time.Now().In(thai).Format(time.RFC3339) }
+func logAudit(t *txn, action, format string, a ...any) error {
 	_, err := t.Exec(`INSERT INTO audit(at,action,detail) VALUES(?,?,?)`, now(), action, fmt.Sprintf(format, a...))
 	return err
 }
@@ -165,8 +131,26 @@ func (s *Store) DeleteSession(hash string) error {
 // ---- backup / reset ----
 
 func (s *Store) backup() (string, error) {
-	name := fmt.Sprintf("backup-%s.db", time.Now().Format("20060102-150405.000"))
-	_, err := s.db.Exec(`VACUUM INTO ?`, filepath.Join(s.dir, name))
+	name := fmt.Sprintf("backup-%s.db", time.Now().In(thai).Format("20060102-150405.000"))
+	if !s.db.pg {
+		_, err := s.db.Exec(`VACUUM INTO ?`, filepath.Join(s.dir, name))
+		return name, err
+	}
+	// บนคลาวด์ไม่มีไฟล์ให้คัดลอก จึงเก็บผลทั้งหมดเป็น JSON ในตาราง backups
+	name = strings.TrimSuffix(name, ".db")
+	winners, err := s.Winners()
+	if err != nil {
+		return "", err
+	}
+	chain, err := s.Chain()
+	if err != nil {
+		return "", err
+	}
+	b, err := json.Marshal(map[string]any{"winners": winners, "chain": chain.Links})
+	if err != nil {
+		return "", err
+	}
+	_, err = s.db.Exec(`INSERT INTO backups(name,data) VALUES(?,?)`, name, string(b))
 	return name, err
 }
 
@@ -176,7 +160,7 @@ func (s *Store) ResetDraws() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("สำรองข้อมูลไม่สำเร็จ: %w", err)
 	}
-	return name, s.tx(func(t *sql.Tx) error {
+	return name, s.tx(func(t *txn) error {
 		st, err := readStage(t)
 		if err != nil {
 			return err
@@ -222,7 +206,7 @@ func (s *Store) SaveSettings(v Settings) error {
 	if v.Title == "" {
 		return conflict("กรุณาระบุชื่องาน")
 	}
-	return s.tx(func(t *sql.Tx) error { return setKV(t, "settings", v) })
+	return s.tx(func(t *txn) error { return setKV(t, "settings", v) })
 }
 
 func missing(err error) bool { return errors.Is(err, sql.ErrNoRows) }

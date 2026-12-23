@@ -43,6 +43,17 @@
 
 หน้าเล่นไม่ต้องเข้าสู่ระบบ ทุกคนที่เปิดเว็บนี้ได้จึงจับรางวัลได้ทั้งสองแบบ และค้นชื่อ รหัส และแผนกของพนักงานได้ ควรใช้ในเครือข่ายที่ควบคุมได้เท่านั้น
 
+## ขึ้น Vercel
+
+บนคลาวด์ระบบใช้ Postgres แทนไฟล์ SQLite และทุกหน้าเล่นต้องใส่รหัสงาน เริ่มจากฐานข้อมูลว่าง ต้องนำเข้ารายชื่อและของรางวัลใหม่
+
+1. ใน Vercel นำเข้า repo นี้ โดยให้ Root Directory เป็นโฟลเดอร์บนสุด (มี `vercel.json` อยู่แล้ว)
+2. แท็บ **Storage** สร้างฐานข้อมูล Postgres (Neon) เลือกภูมิภาค Singapore แล้วเชื่อมกับโปรเจกต์ จะได้ `DATABASE_URL` เอง
+3. **Settings > Environment Variables** เพิ่ม `ADMIN_PASSWORD` (12 ตัวขึ้นไป) และ `PLAY_CODE` (8 ตัวขึ้นไป)
+4. **Settings > Functions** เลือกภูมิภาคเดียวกับฐานข้อมูล แล้วกด Redeploy
+
+ถ้ายังตั้งค่าไม่ครบ หน้าเว็บจะบอกว่าขาดค่าไหน วันงานควรมีเครื่องที่รัน `start.bat` ไว้เป็นแผนสำรองเผื่ออินเทอร์เน็ตล่ม
+
 ## สำหรับนักพัฒนา
 
 - `backend/` Go 1.26+, `net/http`, SQLite (ไม่ต้องใช้ CGO), อัปเดตจอด้วย Server-Sent Events
@@ -55,6 +66,7 @@ cd frontend && npm install && npm run dev
 
 ```bash
 cd backend && go test ./...
+TEST_DATABASE_URL='postgres://...?sslmode=disable' go test ./internal/store   # ทดสอบกับ Postgres
 cd frontend && npm run typecheck && npm run build
 ```
 

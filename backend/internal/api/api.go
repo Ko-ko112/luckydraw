@@ -13,9 +13,8 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"luckydraw/internal/sheet"
@@ -24,8 +23,9 @@ import (
 
 const (
 	cookieName = "luckydraw_session"
+	playCookie = "luckydraw_play"
 	sessionTTL = 24 * time.Hour
-	maxUpload  = 8 << 20
+	maxUpload  = 4 << 20 // Vercel จำกัดคำขอไว้ที่ 4.5 MB
 	xlsxType   = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 )
 
@@ -33,23 +33,28 @@ type server struct {
 	st       *store.Store
 	hub      *hub
 	password [32]byte
+	playCode string   // ว่าง = เล่นได้โดยไม่ต้องใส่รหัส
+	sessions sync.Map // hash -> เวลาที่ต้องตรวจกับฐานข้อมูลใหม่
+	cache    stageCache
 	logins   chan struct{} // จำกัดการลองรหัสผ่านพร้อมกัน
 	ctx      context.Context
 }
 
 // New สร้าง handler; เมื่อ ctx ถูกยกเลิก การเชื่อมต่อ SSE ทั้งหมดจะปิดลง
-func New(ctx context.Context, st *store.Store, password string) http.Handler {
-	s := &server{st: st, hub: newHub(), password: sha256.Sum256([]byte(password)), logins: make(chan struct{}, 4), ctx: ctx}
+func New(ctx context.Context, st *store.Store, password, playCode string) http.Handler {
+	s := &server{st: st, hub: newHub(), password: sha256.Sum256([]byte(password)), playCode: playCode, logins: make(chan struct{}, 4), ctx: ctx}
 	mux := http.NewServeMux()
 
-	// สาธารณะ: จอเวทีและหน้าประกาศผล
-	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { reply(w, map[string]bool{"ok": true}, nil) })
-	mux.HandleFunc("GET /api/stage", get(st.Snapshot))
-	mux.HandleFunc("GET /api/stage/names", get(st.RollingNames))
-	mux.HandleFunc("GET /api/results", get(st.PublicWinners))
-	mux.HandleFunc("GET /api/events", s.events)
+	play := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, s.playAuth(h)) }
 
-	// หน้าเล่น: ใช้ได้โดยไม่ต้องเข้าสู่ระบบ
+	// จอเวทีและหน้าประกาศผล
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { reply(w, map[string]bool{"ok": true}, nil) })
+	play("GET /api/stage", s.stage)
+	play("GET /api/stage/names", get(st.RollingNames))
+	play("GET /api/results", get(st.PublicWinners))
+	play("GET /api/events", s.events)
+
+	// หน้าเล่น: ไม่ต้องเข้าสู่ระบบผู้ดูแล แต่ต้องใส่รหัสงานถ้าตั้ง PLAY_CODE ไว้
 	type selectReq struct {
 		PrizeID int64 `json:"prizeId"`
 	}
@@ -63,31 +68,33 @@ func New(ctx context.Context, st *store.Store, password string) http.Handler {
 		DrawerID int64 `json:"drawerId"`
 		After    int64 `json:"after"`
 	}
-	mux.HandleFunc("GET /api/people", func(w http.ResponseWriter, r *http.Request) {
+	play("GET /api/people", func(w http.ResponseWriter, r *http.Request) {
 		v, err := st.SearchPeople(r.URL.Query().Get("q"))
 		reply(w, v, err)
 	})
-	mux.HandleFunc("GET /api/chain", get(st.Chain))
-	mux.HandleFunc("GET /api/chain/names", get(st.ChainNames))
-	mux.HandleFunc("POST /api/chain", func(w http.ResponseWriter, r *http.Request) {
+	play("GET /api/chain", get(st.Chain))
+	play("GET /api/chain/names", get(st.ChainNames))
+	play("POST /api/chain", func(w http.ResponseWriter, r *http.Request) {
 		var v chainReq
 		if !decode(w, r, &v) {
 			return
 		}
 		link, err := st.DrawNext(v.DrawerID, v.After)
 		if err == nil {
-			s.hub.notify()
+			s.changed()
 		}
 		reply(w, link, err)
 	})
-	mux.HandleFunc("GET /api/prizes", get(st.Prizes))
-	mux.HandleFunc("POST /api/draw/select", body(s, func(_ int64, v selectReq) error { return st.SelectPrize(v.PrizeID) }))
-	mux.HandleFunc("POST /api/draw/start", body(s, func(_ int64, v startReq) error { return st.StartDraw(v.Count) }))
-	mux.HandleFunc("POST /api/draw/stop", s.action(st.StopDraw))
-	mux.HandleFunc("POST /api/draw/cancel", s.action(st.CancelDraw))
-	mux.HandleFunc("POST /api/draw/skip", body(s, func(_ int64, v skipReq) error { return st.SkipWinner(v.WinnerID) }))
+	play("GET /api/prizes", get(st.Prizes))
+	play("POST /api/draw/select", body(s, func(_ int64, v selectReq) error { return st.SelectPrize(v.PrizeID) }))
+	play("POST /api/draw/start", body(s, func(_ int64, v startReq) error { return st.StartDraw(v.Count) }))
+	play("POST /api/draw/stop", s.action(st.StopDraw))
+	play("POST /api/draw/cancel", s.action(st.CancelDraw))
+	play("POST /api/draw/skip", body(s, func(_ int64, v skipReq) error { return st.SkipWinner(v.WinnerID) }))
 	mux.HandleFunc("GET /api/uploads/{file}", s.image)
 	mux.HandleFunc("POST /api/auth/login", s.login)
+	mux.HandleFunc("POST /api/auth/play", s.playLogin)
+	play("GET /api/auth/play", func(w http.ResponseWriter, r *http.Request) { reply(w, map[string]bool{"ok": true}, nil) })
 
 	// ผู้ดูแล
 	admin := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, s.auth(h)) }
@@ -155,7 +162,7 @@ func New(ctx context.Context, st *store.Store, password string) http.Handler {
 		}
 		name, err := st.ResetDraws()
 		if err == nil {
-			s.hub.notify()
+			s.changed()
 		}
 		reply(w, map[string]string{"backup": name}, err)
 	})
@@ -228,7 +235,7 @@ func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 // done ตอบกลับและแจ้งทุกจอเมื่อบันทึกสำเร็จ
 func (s *server) done(w http.ResponseWriter, err error) {
 	if err == nil {
-		s.hub.notify()
+		s.changed()
 	}
 	reply(w, map[string]bool{"ok": true}, err)
 }
@@ -273,7 +280,7 @@ func upload(w http.ResponseWriter, r *http.Request) ([]byte, string, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
 	f, h, err := r.FormFile("file")
 	if err != nil {
-		badRequest(w, "ไม่พบไฟล์ หรือไฟล์ใหญ่เกิน 8 MB")
+		badRequest(w, "ไม่พบไฟล์ หรือไฟล์ใหญ่เกิน 4 MB")
 		return nil, "", false
 	}
 	defer f.Close()
@@ -310,11 +317,53 @@ func (s *server) auth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func setCookie(w http.ResponseWriter, value string, maxAge int) {
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: value, Path: "/", MaxAge: maxAge, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+// playAuth ผ่านได้ด้วยรหัสงานหรือ session ของผู้ดูแล จอถามสถานะทุกวินาทีจึงจำผลไว้หนึ่งนาที
+func (s *server) playAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.playCode == "" {
+			next(w, r)
+			return
+		}
+		for name, prefix := range map[string]string{playCookie: "play:", cookieName: ""} {
+			c, err := r.Cookie(name)
+			if err != nil {
+				continue
+			}
+			hash := prefix + hashToken(c.Value)
+			if until, ok := s.sessions.Load(hash); ok && time.Now().Before(until.(time.Time)) {
+				next(w, r)
+				return
+			}
+			ok, err := s.st.HasSession(hash)
+			if err != nil {
+				fail(w, err)
+				return
+			}
+			if ok {
+				s.sessions.Store(hash, time.Now().Add(time.Minute))
+				next(w, r)
+				return
+			}
+			s.sessions.Delete(hash)
+		}
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "กรุณาใส่รหัสงาน"})
+	}
+}
+
+func setCookie(w http.ResponseWriter, r *http.Request, name, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", MaxAge: maxAge, HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		Secure: r.Header.Get("X-Forwarded-Proto") == "https"})
 }
 
 func (s *server) login(w http.ResponseWriter, r *http.Request) {
+	s.enter(w, r, s.password, cookieName, "", "รหัสผ่านไม่ถูกต้อง")
+}
+
+func (s *server) playLogin(w http.ResponseWriter, r *http.Request) {
+	s.enter(w, r, sha256.Sum256([]byte(s.playCode)), playCookie, "play:", "รหัสงานไม่ถูกต้อง")
+}
+
+func (s *server) enter(w http.ResponseWriter, r *http.Request, want [32]byte, cookie, prefix, wrong string) {
 	var v struct {
 		Password string `json:"password"`
 	}
@@ -322,31 +371,32 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	got := sha256.Sum256([]byte(v.Password))
-	if subtle.ConstantTimeCompare(got[:], s.password[:]) != 1 {
-		// หน่วงเวลาเฉพาะรหัสที่ผิด ผู้ดูแลตัวจริงจึงไม่ถูกล็อกแม้มีคนลองเดารหัส
+	if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+		// หน่วงเวลาเฉพาะรหัสที่ผิด คนที่รู้รหัสจึงไม่ถูกล็อกแม้มีคนลองเดา
 		select {
 		case s.logins <- struct{}{}:
 			time.Sleep(time.Second)
 			<-s.logins
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "รหัสผ่านไม่ถูกต้อง"})
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": wrong})
 		default:
 			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "มีการลองเข้าสู่ระบบมากเกินไป กรุณารอสักครู่"})
 		}
 		return
 	}
 	token := rand.Text()
-	if err := s.st.AddSession(hashToken(token), time.Now().Add(sessionTTL)); err != nil {
+	if err := s.st.AddSession(prefix+hashToken(token), time.Now().Add(sessionTTL)); err != nil {
 		fail(w, err)
 		return
 	}
-	setCookie(w, token, int(sessionTTL.Seconds()))
+	setCookie(w, r, cookie, token, int(sessionTTL.Seconds()))
 	reply(w, map[string]bool{"ok": true}, nil)
 }
 
 func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 	c, _ := r.Cookie(cookieName) // ผ่าน auth มาแล้ว จึงมี cookie แน่นอน
 	err := s.st.DeleteSession(hashToken(c.Value))
-	setCookie(w, "", -1)
+	s.sessions.Delete(hashToken(c.Value))
+	setCookie(w, r, cookieName, "", -1)
 	reply(w, map[string]bool{"ok": true}, err)
 }
 
@@ -364,7 +414,7 @@ func (s *server) importEmployees(w http.ResponseWriter, r *http.Request) {
 	}
 	added, updated, err := s.st.ImportEmployees(list)
 	if err == nil {
-		s.hub.notify()
+		s.changed()
 	}
 	reply(w, map[string]any{"added": added, "updated": updated, "warnings": warns}, err)
 }
@@ -384,7 +434,7 @@ func (s *server) uploadImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	file := rand.Text() + ext
-	if err := os.WriteFile(filepath.Join(s.st.UploadDir(), file), b, 0o644); err != nil {
+	if err := s.st.PutImage(file, b); err != nil {
 		fail(w, err)
 		return
 	}
@@ -401,35 +451,53 @@ func (s *server) removeImage(file string) {
 	if file == "" {
 		return
 	}
-	if err := os.Remove(filepath.Join(s.st.UploadDir(), filepath.Base(file))); err != nil {
+	if err := s.st.DeleteImage(file); err != nil {
 		log.Printf("remove image: %v", err)
 	}
 }
 
 func (s *server) image(w http.ResponseWriter, r *http.Request) {
-	root, err := os.OpenRoot(s.st.UploadDir()) // กันการอ่านไฟล์นอกโฟลเดอร์
+	b, err := s.st.Image(r.PathValue("file"))
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	defer root.Close()
-	f, err := root.Open(r.PathValue("file"))
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || info.IsDir() {
-		http.NotFound(w, r)
-		return
-	}
+	w.Header().Set("Content-Type", http.DetectContentType(b))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+	_, _ = w.Write(b)
 }
 
 // ---- realtime ----
+
+// stageCache รวมคำขอที่มาพร้อมกันจากหลายจอให้อ่านฐานข้อมูลครั้งเดียว
+type stageCache struct {
+	mu   sync.Mutex
+	at   time.Time
+	snap store.Snapshot
+}
+
+func (s *server) changed() {
+	s.cache.mu.Lock()
+	s.cache.at = time.Time{}
+	s.cache.mu.Unlock()
+	s.hub.notify()
+}
+
+// stage ใช้เมื่อรันบนคลาวด์ ซึ่งแต่ละจอถามสถานะเป็นระยะแทนการเปิดสายค้าง
+func (s *server) stage(w http.ResponseWriter, r *http.Request) {
+	s.cache.mu.Lock()
+	defer s.cache.mu.Unlock()
+	if time.Since(s.cache.at) > 400*time.Millisecond {
+		snap, err := s.st.Snapshot()
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		s.cache.snap, s.cache.at = snap, time.Now()
+	}
+	reply(w, s.cache.snap, nil)
+}
 
 func (s *server) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")

@@ -2,7 +2,6 @@ package store
 
 import (
 	"crypto/rand"
-	"database/sql"
 	"encoding/json"
 	"math/big"
 	"slices"
@@ -49,6 +48,7 @@ type Snapshot struct {
 	Total    int      `json:"total"`
 	Prizes   int      `json:"prizes"`
 	Drawn    int      `json:"drawn"`
+	Rev      int      `json:"rev"` // เพิ่มทุกครั้งที่ข้อมูลใดๆ เปลี่ยน
 }
 
 func getKV(q querier, key string, dst any) error {
@@ -63,7 +63,7 @@ func getKV(q querier, key string, dst any) error {
 	return json.Unmarshal([]byte(v), dst)
 }
 
-func setKV(t *sql.Tx, key string, v any) error {
+func setKV(t *txn, key string, v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -78,9 +78,9 @@ func readStage(q querier) (stage, error) {
 	return st, err
 }
 
-func writeStage(t *sql.Tx, st stage) error { return setKV(t, "stage", st) }
+func writeStage(t *txn, st stage) error { return setKV(t, "stage", st) }
 
-const eligibleFrom = ` FROM employees e WHERE e.active=1
+const eligibleFrom = ` FROM employees e WHERE e.active
 	AND NOT EXISTS (SELECT 1 FROM winners w WHERE w.employee_id=e.id AND w.status<>'cancelled')`
 
 const winnerSelect = `SELECT w.id,w.prize_id,p.name,e.code,e.name,e.department,e.position,w.status,w.drawn_at
@@ -113,17 +113,20 @@ func (s *Store) PublicWinners() ([]Winner, error) {
 }
 
 func (s *Store) Snapshot() (snap Snapshot, err error) {
-	err = s.tx(func(t *sql.Tx) error {
+	err = s.read(func(t *txn) error {
 		snap, err = snapshot(t)
 		return err
 	})
 	return
 }
 
-func snapshot(t *sql.Tx) (Snapshot, error) {
+func snapshot(t *txn) (Snapshot, error) {
 	snap := Snapshot{Winners: []Winner{}}
 	var err error
 	if snap.Settings, err = readSettings(t); err != nil {
+		return snap, err
+	}
+	if err = getKV(t, "rev", &snap.Rev); err != nil {
 		return snap, err
 	}
 	st, err := readStage(t)
@@ -184,7 +187,7 @@ func (s *Store) nameTags(query string) ([]NameTag, error) {
 
 // SelectPrize เปลี่ยนรางวัลบนจอเวที (0 = กลับหน้าต้อนรับ)
 func (s *Store) SelectPrize(id int64) error {
-	return s.tx(func(t *sql.Tx) error {
+	return s.tx(func(t *txn) error {
 		st, err := readStage(t)
 		if err != nil {
 			return err
@@ -202,7 +205,7 @@ func (s *Store) SelectPrize(id int64) error {
 	})
 }
 
-func checkCapacity(t *sql.Tx, prizeID int64, count int) (Prize, error) {
+func checkCapacity(t *txn, prizeID int64, count int) (Prize, error) {
 	p, err := getPrize(t, prizeID)
 	if err != nil {
 		return p, err
@@ -224,7 +227,7 @@ func (s *Store) StartDraw(count int) error {
 	if count < 1 || count > MaxBatch {
 		return conflict("จำนวนที่จับต่อครั้งต้องอยู่ระหว่าง 1-%d", MaxBatch)
 	}
-	return s.tx(func(t *sql.Tx) error {
+	return s.tx(func(t *txn) error {
 		st, err := readStage(t)
 		if err != nil {
 			return err
@@ -244,7 +247,7 @@ func (s *Store) StartDraw(count int) error {
 
 // CancelDraw หยุดโดยไม่จับผู้โชคดี
 func (s *Store) CancelDraw() error {
-	return s.tx(func(t *sql.Tx) error {
+	return s.tx(func(t *txn) error {
 		st, err := readStage(t)
 		if err != nil {
 			return err
@@ -259,7 +262,7 @@ func (s *Store) CancelDraw() error {
 // StopDraw สุ่มผู้โชคดีและบันทึกผลใน transaction เดียว
 // ผลจึงออกครบทุกคนหรือไม่ออกเลย และกดซ้ำไม่ทำให้จับเกิน
 func (s *Store) StopDraw() error {
-	return s.tx(func(t *sql.Tx) error {
+	return s.tx(func(t *txn) error {
 		st, err := readStage(t)
 		if err != nil {
 			return err
@@ -281,12 +284,8 @@ func (s *Store) StopDraw() error {
 		next := stage{Phase: PhaseRevealed, PrizeID: st.PrizeID, Count: st.Count}
 		at := now()
 		for _, id := range ids[:st.Count] {
-			res, err := t.Exec(`INSERT INTO winners(prize_id,employee_id,drawn_at) VALUES(?,?,?)`, st.PrizeID, id, at)
-			if err != nil {
-				return err
-			}
-			wid, err := res.LastInsertId()
-			if err != nil {
+			var wid int64
+			if err := t.QueryRow(`INSERT INTO winners(prize_id,employee_id,drawn_at) VALUES(?,?,?) RETURNING id`, st.PrizeID, id, at).Scan(&wid); err != nil {
 				return err
 			}
 			next.WinnerIDs = append(next.WinnerIDs, wid)
@@ -344,13 +343,13 @@ func (s *Store) SetWinnerStatus(id int64, status string) error {
 	if statusLabel[status] == "" {
 		return conflict("สถานะไม่ถูกต้อง")
 	}
-	return s.tx(func(t *sql.Tx) error { return setStatus(t, id, status) })
+	return s.tx(func(t *txn) error { return setStatus(t, id, status) })
 }
 
 // SkipWinner ข้ามผู้โชคดีที่ไม่อยู่ในงาน ใช้จากหน้าเล่นได้โดยไม่ต้องเข้าสู่ระบบ
 // จึงจำกัดเฉพาะคนที่กำลังประกาศอยู่บนจอและยังไม่ได้รับรางวัล
 func (s *Store) SkipWinner(id int64) error {
-	return s.tx(func(t *sql.Tx) error {
+	return s.tx(func(t *txn) error {
 		st, err := readStage(t)
 		if err != nil {
 			return err
@@ -369,7 +368,7 @@ func (s *Store) SkipWinner(id int64) error {
 	})
 }
 
-func setStatus(t *sql.Tx, id int64, status string) error {
+func setStatus(t *txn, id int64, status string) error {
 	list, err := queryWinners(t, `WHERE w.id=?`, id)
 	if err != nil {
 		return err

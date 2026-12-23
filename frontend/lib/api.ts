@@ -33,6 +33,7 @@ export type Winner = {
   drawnAt: string;
 };
 export type Snapshot = {
+  rev: number;
   settings: { title: string; subtitle: string };
   phase: Phase;
   prize: Prize | null;
@@ -58,6 +59,8 @@ export const STATUS: Record<WinnerStatus, string> = {
   cancelled: "ยกเลิก",
 };
 
+export const CHANGED = "luckydraw:changed";
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -79,8 +82,10 @@ export async function api<T = { ok: true }>(path: string, method = "GET", body?:
   } catch {
     throw new ApiError("เชื่อมต่อระบบไม่ได้", 0);
   }
+  if (res.status === 413) throw new ApiError("ไฟล์ใหญ่เกิน 4 MB", 413);
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(data?.error ?? "เชื่อมต่อ backend ไม่ได้", res.status);
+  if (method !== "GET") window.dispatchEvent(new Event(CHANGED)); // ให้จอนี้เห็นผลทันที ไม่ต้องรอรอบถัดไป
   return data as T;
 }
 

@@ -1,7 +1,6 @@
 package store
 
 import (
-	"database/sql"
 	"strings"
 )
 
@@ -27,7 +26,7 @@ type Chain struct {
 }
 
 // ผู้ได้รางวัลธรรมดายังลุ้นรางวัลพิเศษได้ และกลับกัน จึงไม่ดูตาราง winners
-const chainPool = ` FROM employees e WHERE e.active=1 AND NOT EXISTS (SELECT 1 FROM chain c WHERE c.employee_id=e.id)`
+const chainPool = ` FROM employees e WHERE e.active AND NOT EXISTS (SELECT 1 FROM chain c WHERE c.employee_id=e.id)`
 
 const linkSelect = `SELECT c.id,c.drawn_at,d.id,d.code,d.name,d.department,e.id,e.code,e.name,e.department
 	FROM chain c JOIN employees d ON d.id=c.drawer_id JOIN employees e ON e.id=c.employee_id`
@@ -40,7 +39,7 @@ func scanLink(r interface{ Scan(...any) error }) (l Link, err error) {
 
 func (s *Store) Chain() (Chain, error) {
 	out := Chain{Links: []Link{}}
-	err := s.tx(func(t *sql.Tx) error {
+	err := s.read(func(t *txn) error {
 		if err := t.QueryRow(`SELECT COUNT(*)` + chainPool).Scan(&out.Remaining); err != nil {
 			return err
 		}
@@ -75,7 +74,7 @@ func (s *Store) SearchPeople(q string) ([]Person, error) {
 	}
 	like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q) + "%"
 	rows, err := s.db.Query(`SELECT id,code,name,department FROM employees
-		WHERE active=1 AND (code LIKE ?1 ESCAPE '\' OR name LIKE ?1 ESCAPE '\')
+		WHERE active AND (LOWER(code) LIKE LOWER(?1) ESCAPE '\' OR LOWER(name) LIKE LOWER(?1) ESCAPE '\')
 		ORDER BY code<>?2, code LIMIT 20`, like, q)
 	if err != nil {
 		return nil, err
@@ -94,7 +93,7 @@ func (s *Store) SearchPeople(q string) ([]Person, error) {
 // DrawNext ให้ drawer จับชื่อคนต่อไป โดยไม่มีทางจับได้ชื่อตัวเอง
 // after คือรายการล่าสุดที่หน้าจอผู้เล่นเห็น ถ้าไม่ตรงแปลว่ากดซ้ำหรือมีจออื่นจับไปแล้ว
 func (s *Store) DrawNext(drawer, after int64) (link Link, err error) {
-	err = s.tx(func(t *sql.Tx) error {
+	err = s.tx(func(t *txn) error {
 		var last int64
 		if err := t.QueryRow(`SELECT COALESCE(MAX(id),0) FROM chain`).Scan(&last); err != nil {
 			return err
@@ -103,7 +102,7 @@ func (s *Store) DrawNext(drawer, after int64) (link Link, err error) {
 			return conflict("มีการจับจากจออื่นไปแล้ว กรุณาดูรายการล่าสุดแล้วจับใหม่")
 		}
 		var ok int
-		if err := t.QueryRow(`SELECT COUNT(*) FROM employees WHERE id=? AND active=1`, drawer).Scan(&ok); err != nil {
+		if err := t.QueryRow(`SELECT COUNT(*) FROM employees WHERE id=? AND active`, drawer).Scan(&ok); err != nil {
 			return err
 		}
 		if ok == 0 {
@@ -126,12 +125,8 @@ func (s *Store) DrawNext(drawer, after int64) (link Link, err error) {
 		if err := pick(ids, 1); err != nil {
 			return err
 		}
-		res, err := t.Exec(`INSERT INTO chain(drawer_id,employee_id,drawn_at) VALUES(?,?,?)`, drawer, ids[0], now())
-		if err != nil {
-			return err
-		}
-		id, err := res.LastInsertId()
-		if err != nil {
+		var id int64
+		if err := t.QueryRow(`INSERT INTO chain(drawer_id,employee_id,drawn_at) VALUES(?,?,?) RETURNING id`, drawer, ids[0], now()).Scan(&id); err != nil {
 			return err
 		}
 		if link, err = scanLink(t.QueryRow(linkSelect+` WHERE c.id=?`, id)); err != nil {
@@ -145,7 +140,7 @@ func (s *Store) DrawNext(drawer, after int64) (link Link, err error) {
 
 // CancelLink ยกเลิกการจับหนึ่งครั้งและคืนชื่อเข้ากอง
 func (s *Store) CancelLink(id int64) error {
-	return s.tx(func(t *sql.Tx) error {
+	return s.tx(func(t *txn) error {
 		l, err := scanLink(t.QueryRow(linkSelect+` WHERE c.id=?`, id))
 		if missing(err) {
 			return notFound("ไม่พบรายการนี้")

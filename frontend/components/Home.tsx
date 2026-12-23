@@ -8,7 +8,7 @@ const MODES = [
 ];
 
 export default function Home() {
-  const { snap, online } = useStage();
+  const { snap, online } = useStage(10_000);
   return (
     <main className="play flex flex-col items-center justify-center gap-[2.5em] p-[1.5em] text-center">
       <header>

@@ -5,7 +5,7 @@ import { spinMs } from "@/lib/slot";
 import { useStage } from "@/lib/useStage";
 
 export default function Results() {
-  const { snap } = useStage();
+  const { snap } = useStage(10_000);
   const [list, setList] = useState<Winner[] | null>(null);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");

@@ -60,7 +60,7 @@ func TestFullFlow(t *testing.T) {
 	}
 	defer st.Close()
 	ctx, cancel := context.WithCancel(context.Background())
-	srv := httptest.NewServer(New(ctx, st, "secret"))
+	srv := httptest.NewServer(New(ctx, st, "secret", ""))
 	defer srv.Close()
 	defer cancel()
 	jar, _ := cookiejar.New(nil)
@@ -140,4 +140,34 @@ func TestFullFlow(t *testing.T) {
 	c.json("POST", "/api/reset", `{"confirm":"RESET"}`, 200)
 	c.json("POST", "/api/auth/logout", "", 200)
 	c.json("GET", "/api/auth/me", "", 401)
+}
+
+func TestPlayCode(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	srv := httptest.NewServer(New(t.Context(), st, "admin-secret", "party-code"))
+	defer srv.Close()
+	fresh := func() client {
+		jar, _ := cookiejar.New(nil)
+		return client{t, srv.URL, &http.Client{Jar: jar}}
+	}
+	guest := fresh()
+	for _, p := range []string{"GET /api/stage", "GET /api/events", "GET /api/stage/names", "GET /api/results", "GET /api/people", "GET /api/chain", "GET /api/chain/names",
+		"POST /api/chain", "GET /api/prizes", "POST /api/draw/select", "POST /api/draw/start", "POST /api/draw/stop", "POST /api/draw/cancel", "POST /api/draw/skip", "GET /api/auth/play"} {
+		m, path, _ := strings.Cut(p, " ")
+		guest.json(m, path, "{}", 401)
+	}
+	guest.json("POST", "/api/auth/play", `{"password":"admin-secret"}`, 401)
+	guest.json("POST", "/api/auth/play", `{"password":"party-code"}`, 200)
+	guest.json("GET", "/api/stage", "", 200)
+	guest.json("GET", "/api/employees", "", 401) // รหัสงานเข้าหน้าผู้ดูแลไม่ได้
+	admin := fresh()
+	admin.json("POST", "/api/auth/login", `{"password":"party-code"}`, 401)
+	admin.json("POST", "/api/auth/login", `{"password":"admin-secret"}`, 200)
+	admin.json("GET", "/api/stage", "", 200)
+	admin.json("POST", "/api/auth/logout", "", 200)
+	admin.json("GET", "/api/stage", "", 401)
 }

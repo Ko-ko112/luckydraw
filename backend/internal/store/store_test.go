@@ -1,19 +1,19 @@
 package store
 
 import (
+	"crypto/rand"
+	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"strings"
 	"sync"
 	"testing"
 )
 
 func setup(t *testing.T, people, quantity int) (*Store, int64) {
 	t.Helper()
-	s, err := Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
+	s := open(t)
 	var list []Employee
 	for i := range people {
 		list = append(list, Employee{Code: fmt.Sprintf("%04d", i), Name: fmt.Sprintf("คน %d", i)})
@@ -26,6 +26,31 @@ func setup(t *testing.T, people, quantity int) (*Store, int64) {
 	must(t, err)
 	must(t, s.SelectPrize(ps[0].ID))
 	return s, ps[0].ID
+}
+
+// open ใช้ Postgres เมื่อตั้ง TEST_DATABASE_URL โดยแยก schema ต่อเทสต์
+func open(t *testing.T) *Store {
+	t.Helper()
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		s, err := Open(t.TempDir())
+		must(t, err)
+		t.Cleanup(func() { s.Close() })
+		return s
+	}
+	name := "t" + strings.ToLower(rand.Text())
+	admin, err := sql.Open("pgx", url)
+	must(t, err)
+	_, err = admin.Exec("CREATE SCHEMA " + name)
+	must(t, err)
+	s, err := OpenPostgres(url + "&search_path=" + name)
+	must(t, err)
+	t.Cleanup(func() {
+		s.Close()
+		admin.Exec("DROP SCHEMA " + name + " CASCADE")
+		admin.Close()
+	})
+	return s
 }
 
 func must(t *testing.T, err error) {
@@ -176,7 +201,12 @@ func TestResetKeepsBackup(t *testing.T) {
 	if snap.Drawn != 0 || snap.Eligible != 5 || snap.Phase != PhaseIdle {
 		t.Fatalf("%+v", snap)
 	}
-	b := openFile(t, s.dir+"/"+name)
+	var b int
+	if s.db.pg {
+		must(t, s.db.QueryRow(`SELECT json_array_length(data::json->'winners') FROM backups WHERE name=?`, name).Scan(&b))
+	} else {
+		b = openFile(t, s.dir+"/"+name)
+	}
 	if b != 3 {
 		t.Fatalf("backup has %d winners", b)
 	}
@@ -214,4 +244,45 @@ func TestPickIsUniform(t *testing.T) {
 	if chi > 45 {
 		t.Fatalf("chi-square %.1f, hits %v", chi, hits)
 	}
+}
+
+func TestTwoServersShareOneDatabase(t *testing.T) {
+	a := open(t)
+	if !a.db.pg {
+		t.Skip("เฉพาะ Postgres")
+	}
+	b := &Store{db: conn{a.db.DB, true}} // อีก instance ที่ไม่แชร์หน่วยความจำ
+	var list []Employee
+	for i := range 40 {
+		list = append(list, Employee{Code: fmt.Sprint(i), Name: "คน"})
+	}
+	_, _, err := a.ImportEmployees(list)
+	must(t, err)
+	before, err := b.Snapshot()
+	must(t, err)
+	var wg sync.WaitGroup
+	for i := range 20 { // กดพร้อมกันจากสองเครื่อง ต้องได้ครั้งเดียว
+		wg.Go(func() { _, _ = []*Store{a, b}[i%2].DrawNext(1, 0) })
+	}
+	wg.Wait()
+	c, err := b.Chain()
+	must(t, err)
+	after, err := b.Snapshot()
+	must(t, err)
+	if len(c.Links) != 1 || after.Rev != before.Rev+1 {
+		t.Fatalf("links %d rev %d -> %d", len(c.Links), before.Rev, after.Rev)
+	}
+}
+
+func TestImages(t *testing.T) {
+	s := open(t)
+	must(t, s.PutImage("a.png", []byte{1, 0, 2}))
+	b, err := s.Image("a.png")
+	must(t, err)
+	if len(b) != 3 || b[1] != 0 {
+		t.Fatal(b)
+	}
+	must(t, s.DeleteImage("a.png"))
+	_, err = s.Image("a.png")
+	refused(t, err)
 }
