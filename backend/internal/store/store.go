@@ -58,6 +58,13 @@ CREATE TABLE IF NOT EXISTS winners (
 -- ด่านสุดท้ายที่ระดับฐานข้อมูล: หนึ่งคนมีสิทธิ์ได้ครั้งเดียว
 CREATE UNIQUE INDEX IF NOT EXISTS winners_once ON winners(employee_id) WHERE status <> 'cancelled';
 CREATE INDEX IF NOT EXISTS winners_prize ON winners(prize_id);
+-- รางวัลธรรมดา: ผู้จับจับชื่อคนต่อไปเป็นทอดๆ แต่ละคนถูกจับได้ครั้งเดียว
+CREATE TABLE IF NOT EXISTS chain (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  drawer_id   INTEGER NOT NULL REFERENCES employees(id) ON DELETE RESTRICT,
+  employee_id INTEGER NOT NULL UNIQUE REFERENCES employees(id) ON DELETE RESTRICT,
+  drawn_at    TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (
@@ -178,6 +185,9 @@ func (s *Store) ResetDraws() (string, error) {
 			return conflict("กำลังสุ่มรางวัลอยู่ กรุณาหยุดก่อน")
 		}
 		if _, err := t.Exec(`DELETE FROM winners`); err != nil {
+			return err
+		}
+		if _, err := t.Exec(`DELETE FROM chain`); err != nil {
 			return err
 		}
 		if err := writeStage(t, stage{Phase: PhaseIdle}); err != nil {

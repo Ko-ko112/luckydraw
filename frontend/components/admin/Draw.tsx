@@ -42,7 +42,7 @@ function Controls({ prize }: { prize: Prize }) {
       <div className="mt-6 flex flex-wrap items-end gap-4">
         {rolling ? (
           <>
-            <button autoFocus className="btn border-verm bg-verm px-12 py-5 text-2xl text-white hover:bg-verm/90" disabled={busy} onClick={() => run(() => api("/draw/stop", "POST"))}>
+            <button autoFocus className="btn border-danger bg-danger px-12 py-5 text-2xl text-white hover:bg-danger/90" disabled={busy} onClick={() => run(() => api("/draw/stop", "POST"))}>
               หยุดและประกาศผล {num(snap.count)} คน
             </button>
             <button className="btn" disabled={busy} onClick={() => run(() => api("/draw/cancel", "POST"), "หยุดโดยไม่จับรางวัล")}>หยุดโดยไม่จับ</button>
@@ -76,7 +76,7 @@ export default function Draw() {
     <div className="grid items-start gap-6 lg:grid-cols-[20rem_1fr]">
       <section className="panel overflow-hidden">
         <h2 className="border-b border-line px-4 py-3 font-semibold">เลือกรางวัล</h2>
-        {list?.length === 0 && <Empty>ยังไม่มีของรางวัล เพิ่มได้ที่แท็บ “ของรางวัล”</Empty>}
+        {list?.length === 0 && <Empty>ยังไม่มีของรางวัล เพิ่มได้ที่แท็บ “ของรางวัลพิเศษ”</Empty>}
         <ul className="max-h-[65vh] overflow-y-auto">
           {list?.map((p) => (
             <li key={p.id}>

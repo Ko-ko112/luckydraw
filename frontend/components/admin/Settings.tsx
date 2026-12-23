@@ -22,7 +22,7 @@ export default function SettingsTab() {
           if (await run(() => api("/reset", "POST", { confirm: word }), "ล้างผลรางวัลแล้ว และสำรองข้อมูลเดิมไว้ในโฟลเดอร์ data")) setWord("");
         }}>
           <h2 className="font-semibold">ล้างผลรางวัลทั้งหมด</h2>
-          <p className="text-sm text-muted">ใช้หลังซ้อมระบบเสร็จ รายชื่อและของรางวัลยังอยู่ครบ ระบบสำรองฐานข้อมูลเดิมให้ก่อนล้าง</p>
+          <p className="text-sm text-muted">ล้างทั้งรางวัลธรรมดาและรางวัลพิเศษ ใช้หลังซ้อมระบบเสร็จ รายชื่อและของรางวัลยังอยู่ครบ ระบบสำรองฐานข้อมูลเดิมให้ก่อนล้าง</p>
           <Field label="พิมพ์ RESET เพื่อยืนยัน"><input className="field" value={word} autoComplete="off" onChange={(e) => setWord(e.target.value)} /></Field>
           <button className="btn btn-danger" disabled={busy || word !== "RESET"}>ล้างผลรางวัล</button>
         </form>

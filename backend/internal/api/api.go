@@ -48,6 +48,40 @@ func New(ctx context.Context, st *store.Store, password string) http.Handler {
 	mux.HandleFunc("GET /api/stage/names", get(st.RollingNames))
 	mux.HandleFunc("GET /api/results", get(st.PublicWinners))
 	mux.HandleFunc("GET /api/events", s.events)
+
+	// หน้าเล่น: ใช้ได้โดยไม่ต้องเข้าสู่ระบบ
+	type selectReq struct {
+		PrizeID int64 `json:"prizeId"`
+	}
+	type startReq struct {
+		Count int `json:"count"`
+	}
+	type chainReq struct {
+		DrawerID int64 `json:"drawerId"`
+		After    int64 `json:"after"`
+	}
+	mux.HandleFunc("GET /api/people", func(w http.ResponseWriter, r *http.Request) {
+		v, err := st.SearchPeople(r.URL.Query().Get("q"))
+		reply(w, v, err)
+	})
+	mux.HandleFunc("GET /api/chain", get(st.Chain))
+	mux.HandleFunc("GET /api/chain/names", get(st.ChainNames))
+	mux.HandleFunc("POST /api/chain", func(w http.ResponseWriter, r *http.Request) {
+		var v chainReq
+		if !decode(w, r, &v) {
+			return
+		}
+		link, err := st.DrawNext(v.DrawerID, v.After)
+		if err == nil {
+			s.hub.notify()
+		}
+		reply(w, link, err)
+	})
+	mux.HandleFunc("GET /api/prizes", get(st.Prizes))
+	mux.HandleFunc("POST /api/draw/select", body(s, func(_ int64, v selectReq) error { return st.SelectPrize(v.PrizeID) }))
+	mux.HandleFunc("POST /api/draw/start", body(s, func(_ int64, v startReq) error { return st.StartDraw(v.Count) }))
+	mux.HandleFunc("POST /api/draw/stop", s.action(st.StopDraw))
+	mux.HandleFunc("POST /api/draw/cancel", s.action(st.CancelDraw))
 	mux.HandleFunc("GET /api/uploads/{file}", s.image)
 	mux.HandleFunc("POST /api/auth/login", s.login)
 
@@ -67,7 +101,6 @@ func New(ctx context.Context, st *store.Store, password string) http.Handler {
 		download(w, "employees-template.xlsx", b, err)
 	})
 
-	admin("GET /api/prizes", get(st.Prizes))
 	admin("POST /api/prizes", body(s, func(_ int64, p store.Prize) error { p.ID = 0; return st.SavePrize(p) }))
 	admin("PUT /api/prizes/{id}", body(s, func(id int64, p store.Prize) error { p.ID = id; return st.SavePrize(p) }))
 	admin("DELETE /api/prizes/{id}", s.byID(func(id int64) error {
@@ -82,20 +115,11 @@ func New(ctx context.Context, st *store.Store, password string) http.Handler {
 		return err
 	}))
 
-	type selectReq struct {
-		PrizeID int64 `json:"prizeId"`
-	}
-	type startReq struct {
-		Count int `json:"count"`
-	}
 	type statusReq struct {
 		Status string `json:"status"`
 	}
-	admin("POST /api/draw/select", body(s, func(_ int64, v selectReq) error { return st.SelectPrize(v.PrizeID) }))
-	admin("POST /api/draw/start", body(s, func(_ int64, v startReq) error { return st.StartDraw(v.Count) }))
-	admin("POST /api/draw/stop", s.action(st.StopDraw))
-	admin("POST /api/draw/cancel", s.action(st.CancelDraw))
 
+	admin("DELETE /api/chain/{id}", s.byID(st.CancelLink))
 	admin("GET /api/winners", get(st.Winners))
 	admin("PATCH /api/winners/{id}", body(s, func(id int64, v statusReq) error { return st.SetWinnerStatus(id, v.Status) }))
 	admin("GET /api/winners/export", func(w http.ResponseWriter, r *http.Request) {
@@ -104,7 +128,12 @@ func New(ctx context.Context, st *store.Store, password string) http.Handler {
 			fail(w, err)
 			return
 		}
-		b, err := sheet.Winners(list)
+		chain, err := st.Chain()
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		b, err := sheet.Winners(list, chain.Links)
 		download(w, "lucky-draw-winners.xlsx", b, err)
 	})
 	admin("GET /api/audit", get(st.Audit))

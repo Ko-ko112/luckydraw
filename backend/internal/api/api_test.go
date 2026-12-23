@@ -67,8 +67,8 @@ func TestFullFlow(t *testing.T) {
 	c := client{t, srv.URL, &http.Client{Jar: jar}}
 
 	// ทุกเส้นทางของผู้ดูแลต้องปิดก่อนเข้าสู่ระบบ
-	for _, p := range []string{"GET /api/employees", "DELETE /api/employees", "POST /api/employees/import", "GET /api/prizes", "POST /api/draw/start",
-		"POST /api/draw/stop", "GET /api/winners", "PATCH /api/winners/1", "GET /api/winners/export", "GET /api/audit", "PUT /api/settings", "POST /api/reset"} {
+	for _, p := range []string{"GET /api/employees", "DELETE /api/employees", "POST /api/employees/import", "POST /api/prizes", "DELETE /api/chain/1",
+		"GET /api/winners", "PATCH /api/winners/1", "GET /api/winners/export", "GET /api/audit", "PUT /api/settings", "POST /api/reset"} {
 		m, path, _ := strings.Cut(p, " ")
 		c.json(m, path, "{}", 401)
 	}
@@ -115,6 +115,17 @@ func TestFullFlow(t *testing.T) {
 		}
 	}
 	c.json("POST", "/api/draw/stop", "", 409)
+
+	// รางวัลธรรมดาเล่นได้โดยไม่ต้องเข้าสู่ระบบ แต่ยกเลิกผลไม่ได้
+	guest := client{t, srv.URL, &http.Client{}}
+	if b := guest.json("GET", "/api/people?q=1", "", 200); !strings.Contains(string(b), `"code":"1"`) {
+		t.Fatalf("search: %s", b)
+	}
+	guest.json("POST", "/api/chain", `{"drawerId":1,"after":0}`, 200)
+	guest.json("POST", "/api/chain", `{"drawerId":1,"after":0}`, 409)
+	guest.json("GET", "/api/prizes", "", 200)
+	guest.json("DELETE", "/api/chain/1", "", 401)
+	c.json("DELETE", "/api/chain/1", "", 200)
 	c.json("PATCH", "/api/winners/1", `{"status":"received"}`, 200)
 	c.json("PATCH", "/api/winners/1", `{"status":"x"}`, 409)
 	if b := c.json("GET", "/api/winners/export", "", 200); !bytes.HasPrefix(b, []byte("PK")) {

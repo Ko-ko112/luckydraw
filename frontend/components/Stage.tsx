@@ -5,7 +5,7 @@ import { api, imageUrl, num, type NameTag, type Snapshot } from "@/lib/api";
 import { fanfare, setSound, tick } from "@/lib/sound";
 import { useStage } from "@/lib/useStage";
 
-const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** จัดคอลัมน์ตามจำนวนคน แล้วย่อตัวอักษรจนฉลากทุกใบพอดีพื้นที่จริงบนจอ */
 function Tickets({ count, children }: { count: number; children: React.ReactNode }) {
@@ -20,7 +20,7 @@ function Tickets({ count, children }: { count: number; children: React.ReactNode
       const room = box.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
       const used = () =>
         [...box.children].reduce((sum, c) => sum + (c as HTMLElement).offsetHeight, 0) + parseFloat(style.rowGap) * (box.children.length - 1);
-      const tooWide = () => [...el.children].some((c) => c.scrollWidth > c.clientWidth);
+      const tooWide = () => [...el.querySelectorAll(".ticket:not(.rolling) b")].some((c) => c.scrollWidth > c.clientWidth);
       let size = count === 1 ? 5.6 : 3.2;
       do {
         el.style.setProperty("--s", `calc(var(--u) * ${size})`);
@@ -49,7 +49,7 @@ function Tickets({ count, children }: { count: number; children: React.ReactNode
 }
 
 /** ขึ้นบรรทัดใหม่ได้เฉพาะระหว่างคำ ไม่ตัดกลางนามสกุล */
-const Name = ({ text }: { text: string }) => (
+export const Name = ({ text }: { text: string }) => (
   <b>{text.split(" ").map((word, i) => <Fragment key={i}>{i > 0 && " "}<span>{word}</span></Fragment>)}</b>
 );
 
@@ -75,7 +75,6 @@ function Rolling({ count }: { count: number }) {
         return (
           <div key={i} className="ticket rolling" aria-hidden>
             <b>{n?.name ?? "…"}</b>
-            <small>{n?.department || "\u00a0"}</small>
           </div>
         );
       })}
@@ -92,7 +91,7 @@ function Winners({ snap }: { snap: Snapshot }) {
         return (
           <div key={w.id} className={`ticket reveal ${out ? "out" : ""}`} style={{ animationDelay: `${i * step}s` }}>
             <Name text={w.name} />
-            <small>{out ? "สละสิทธิ์" : [w.code, w.department].filter(Boolean).join(" · ")}</small>
+            {out && <small>สละสิทธิ์</small>}
           </div>
         );
       })}
@@ -100,10 +99,10 @@ function Winners({ snap }: { snap: Snapshot }) {
   );
 }
 
-function celebrate() {
+export function celebrate() {
   fanfare();
   if (calm()) return;
-  const colors = ["#f5b83d", "#d63c27", "#fff6e0", "#5fb49c"];
+  const colors = ["#f7b924", "#c78be0", "#fffaf0", "#ffe08a"];
   const end = Date.now() + 2500;
   const frame = () => {
     confetti({ particleCount: 5, angle: 60, spread: 60, startVelocity: 65, origin: { x: 0, y: 0.8 }, colors });
@@ -113,7 +112,7 @@ function celebrate() {
   frame();
 }
 
-export default function Stage() {
+export default function Stage({ controls }: { controls?: (snap: Snapshot) => React.ReactNode }) {
   const { snap, online } = useStage();
   const [sound, toggle] = useState(false);
   const last = useRef<string | null>(null);
@@ -141,7 +140,7 @@ export default function Stage() {
       <section className="flex min-h-0 flex-col items-center justify-center" style={{ gap: "calc(var(--u) * 1.2)", padding: "calc(var(--u) * 0.5) calc(var(--u) * 4)" }}>
         {phase === "idle" || !prize ? (
           <div className="text-center">
-            <p style={big(3)} className="font-semibold text-gold">Lucky Draw</p>
+            <p style={big(3)} className="font-semibold text-gold">{controls ? "รางวัลพิเศษ" : "การไฟฟ้าส่วนภูมิภาค"}</p>
             <h1 style={big(7)} className="font-display">{settings.title}</h1>
             <p style={big(4)} className="font-display">{settings.subtitle}</p>
             <p style={{ ...big(1.8), marginTop: "calc(var(--u) * 2)" }}>
@@ -175,12 +174,15 @@ export default function Stage() {
         )}
       </section>
 
-      <footer className="flex items-center justify-between" style={{ padding: "calc(var(--u) * 1) calc(var(--u) * 2)", fontSize: "max(12px, calc(var(--u) * 1.1))" }}>
+      <footer>
+        {controls?.(snap)}
+        <div className="flex items-center justify-between" style={{ padding: "calc(var(--u) * 1) calc(var(--u) * 2)", fontSize: "max(12px, calc(var(--u) * 1.1))" }}>
         <span>{online ? `จับแล้ว ${num(snap.drawn)} จาก ${num(snap.prizes)} รางวัล` : "การเชื่อมต่อหลุด กำลังต่อใหม่…"}</span>
         <span className="flex gap-4 opacity-60 hover:opacity-100 focus-within:opacity-100">
           <button onClick={() => { setSound(!sound); toggle(!sound); }}>{sound ? "ปิดเสียง" : "เปิดเสียง"}</button>
           <button onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())}>เต็มจอ</button>
         </span>
+        </div>
       </footer>
     </main>
   );

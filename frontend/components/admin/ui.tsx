@@ -38,7 +38,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
     return () => d?.close();
   }, []);
   return (
-    <dialog ref={ref} onCancel={(e) => { e.preventDefault(); onClose(); }} className="m-auto w-full max-w-lg rounded-xl p-6 text-ink backdrop:bg-pine-deep/60">
+    <dialog ref={ref} onCancel={(e) => { e.preventDefault(); onClose(); }} className="m-auto w-full max-w-lg rounded-xl p-6 text-ink backdrop:bg-brand-deep/60">
       <h2 className="mb-4 text-xl font-semibold">{title}</h2>
       {children}
     </dialog>

@@ -22,7 +22,7 @@ function Form({ init, onClose }: { init: Employee; onClose: () => void }) {
         {text("name", "ชื่อ-สกุล", true)}
         {text("department", "แผนก")}
         {text("position", "ตำแหน่ง")}
-        <label className="flex items-center gap-2"><input type="checkbox" className="size-5 accent-pine" checked={v.active} onChange={(e) => setV({ ...v, active: e.target.checked })} /> มีสิทธิ์ลุ้นรางวัล</label>
+        <label className="flex items-center gap-2"><input type="checkbox" className="size-5 accent-brand" checked={v.active} onChange={(e) => setV({ ...v, active: e.target.checked })} /> มีสิทธิ์ลุ้นรางวัล</label>
         <div className="flex justify-end gap-3"><button type="button" className="btn" onClick={onClose}>ปิด</button><button className="btn btn-main" disabled={busy}>บันทึก</button></div>
       </form>
     </Dialog>
@@ -55,12 +55,12 @@ export default function Employees() {
       <div className="panel overflow-x-auto">
         {list && rows.length === 0 ? <Empty>{list.length ? "ไม่พบรายการที่ค้นหา" : "ยังไม่มีรายชื่อ นำเข้าจาก Excel ที่มีคอลัมน์ รหัสพนักงาน ชื่อ-สกุล แผนก ตำแหน่ง"}</Empty> : (
           <table className="table">
-            <thead><tr><th>รหัส</th><th>ชื่อ-สกุล</th><th>แผนก</th><th>ตำแหน่ง</th><th>มีสิทธิ์</th><th>ผลรางวัล</th><th /></tr></thead>
+            <thead><tr><th>รหัส</th><th>ชื่อ-สกุล</th><th>แผนก</th><th>ตำแหน่ง</th><th>มีสิทธิ์</th><th>รางวัลพิเศษ</th><th /></tr></thead>
             <tbody>
               {rows.slice(at * PAGE, (at + 1) * PAGE).map((e) => (
                 <tr key={e.id} className={e.active ? "" : "text-muted"}>
                   <td>{e.code}</td><td className="font-semibold">{e.name}</td><td>{e.department}</td><td>{e.position}</td>
-                  <td><input type="checkbox" className="size-5 accent-pine" aria-label={`${e.name} มีสิทธิ์ลุ้นรางวัล`} disabled={busy} checked={e.active} onChange={() => run(() => api(`/employees/${e.id}`, "PUT", { ...e, active: !e.active }))} /></td>
+                  <td><input type="checkbox" className="size-5 accent-brand" aria-label={`${e.name} มีสิทธิ์ลุ้นรางวัล`} disabled={busy} checked={e.active} onChange={() => run(() => api(`/employees/${e.id}`, "PUT", { ...e, active: !e.active }))} /></td>
                   <td>{e.status && STATUS[e.status]}</td>
                   <td><div className="flex justify-end gap-2">
                     <button className="btn btn-sm" onClick={() => setEdit(e)}>แก้ไข</button>
@@ -86,7 +86,7 @@ export default function Employees() {
         <Dialog title="นำเข้ารายชื่อแล้ว" onClose={() => setReport(null)}>
           <p>เพิ่มใหม่ {num(report.added)} คน อัปเดต {num(report.updated)} คน</p>
           {report.warnings.length > 0 && <>
-            <p className="mt-3 font-semibold text-verm">ข้าม {num(report.warnings.length)} แถว</p>
+            <p className="mt-3 font-semibold text-danger">ข้าม {num(report.warnings.length)} แถว</p>
             <ul className="mt-1 max-h-60 overflow-y-auto text-sm">{report.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
           </>}
           <div className="mt-5 text-right"><button className="btn btn-main" onClick={() => setReport(null)}>ปิด</button></div>

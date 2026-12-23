@@ -82,7 +82,7 @@ func (s *Store) DeleteEmployee(id int64) error {
 			return err
 		}
 		var n int
-		if err := t.QueryRow(`SELECT COUNT(*) FROM winners WHERE employee_id=?`, id).Scan(&n); err != nil {
+		if err := t.QueryRow(`SELECT (SELECT COUNT(*) FROM winners WHERE employee_id=?1)+(SELECT COUNT(*) FROM chain WHERE employee_id=?1 OR drawer_id=?1)`, id).Scan(&n); err != nil {
 			return err
 		}
 		if n > 0 {
@@ -98,7 +98,7 @@ func (s *Store) DeleteEmployee(id int64) error {
 func (s *Store) ClearEmployees() error {
 	return s.tx(func(t *sql.Tx) error {
 		var n int
-		if err := t.QueryRow(`SELECT COUNT(*) FROM winners`).Scan(&n); err != nil {
+		if err := t.QueryRow(`SELECT (SELECT COUNT(*) FROM winners)+(SELECT COUNT(*) FROM chain)`).Scan(&n); err != nil {
 			return err
 		}
 		if n > 0 {

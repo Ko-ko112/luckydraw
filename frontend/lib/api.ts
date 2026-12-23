@@ -44,6 +44,10 @@ export type Snapshot = {
   drawn: number;
 };
 export type NameTag = { name: string; department: string };
+export type Person = { id: number; code: string; name: string; department: string };
+/** รางวัลธรรมดาหนึ่งครั้ง: drawer จับได้ชื่อ winner */
+export type Link = { id: number; drawer: Person; winner: Person; drawnAt: string };
+export type Chain = { links: Link[]; remaining: number };
 export type AuditEntry = { id: number; at: string; action: string; detail: string };
 
 export const MAX_BATCH = 50;

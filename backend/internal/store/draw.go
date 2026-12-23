@@ -161,7 +161,11 @@ type NameTag struct {
 
 // RollingNames คือชื่อสำหรับให้วิ่งบนจอเท่านั้น ไม่มีผลต่อการสุ่ม
 func (s *Store) RollingNames() ([]NameTag, error) {
-	rows, err := s.db.Query(`SELECT e.name,e.department` + eligibleFrom + ` ORDER BY RANDOM() LIMIT 200`)
+	return s.nameTags(`SELECT e.name,e.department` + eligibleFrom + ` ORDER BY RANDOM() LIMIT 200`)
+}
+
+func (s *Store) nameTags(query string) ([]NameTag, error) {
+	rows, err := s.db.Query(query)
 	if err != nil {
 		return nil, err
 	}
@@ -197,22 +201,22 @@ func (s *Store) SelectPrize(id int64) error {
 	})
 }
 
-func checkCapacity(t *sql.Tx, prizeID int64, count int) (Prize, int, error) {
+func checkCapacity(t *sql.Tx, prizeID int64, count int) (Prize, error) {
 	p, err := getPrize(t, prizeID)
 	if err != nil {
-		return p, 0, err
+		return p, err
 	}
 	if left := p.Quantity - p.Drawn; count > left {
-		return p, 0, conflict("รางวัลนี้เหลือ %d รางวัล จับ %d ไม่ได้", left, count)
+		return p, conflict("รางวัลนี้เหลือ %d รางวัล จับ %d ไม่ได้", left, count)
 	}
 	var pool int
 	if err := t.QueryRow(`SELECT COUNT(*)` + eligibleFrom).Scan(&pool); err != nil {
-		return p, 0, err
+		return p, err
 	}
 	if count > pool {
-		return p, pool, conflict("มีผู้มีสิทธิ์เหลือ %d คน จับ %d ไม่ได้", pool, count)
+		return p, conflict("มีผู้มีสิทธิ์เหลือ %d คน จับ %d ไม่ได้", pool, count)
 	}
-	return p, pool, nil
+	return p, nil
 }
 
 func (s *Store) StartDraw(count int) error {
@@ -230,7 +234,7 @@ func (s *Store) StartDraw(count int) error {
 		if st.Phase == PhaseRolling {
 			return conflict("กำลังสุ่มอยู่แล้ว")
 		}
-		if _, _, err := checkCapacity(t, st.PrizeID, count); err != nil {
+		if _, err := checkCapacity(t, st.PrizeID, count); err != nil {
 			return err
 		}
 		return writeStage(t, stage{Phase: PhaseRolling, PrizeID: st.PrizeID, Count: count})
@@ -262,27 +266,12 @@ func (s *Store) StopDraw() error {
 		if st.Phase != PhaseRolling {
 			return conflict("ไม่ได้อยู่ระหว่างการสุ่ม")
 		}
-		prize, pool, err := checkCapacity(t, st.PrizeID, st.Count)
+		prize, err := checkCapacity(t, st.PrizeID, st.Count)
 		if err != nil {
 			return err
 		}
-		ids := make([]int64, 0, pool)
-		rows, err := t.Query(`SELECT e.id` + eligibleFrom + ` ORDER BY e.id`)
+		ids, err := queryIDs(t, `SELECT e.id`+eligibleFrom+` ORDER BY e.id`)
 		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var id int64
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return err
-			}
-			ids = append(ids, id)
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-		if err := rows.Err(); err != nil {
 			return err
 		}
 		if err := pick(ids, st.Count); err != nil {
@@ -310,6 +299,23 @@ func (s *Store) StopDraw() error {
 		}
 		return writeStage(t, next)
 	})
+}
+
+func queryIDs(q querier, query string, args ...any) ([]int64, error) {
+	rows, err := q.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // pick สลับ n ตัวแรกของ ids แบบ Fisher-Yates ด้วย crypto/rand

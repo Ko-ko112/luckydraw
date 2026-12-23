@@ -107,48 +107,70 @@ func ParseEmployees(filename string, data []byte) ([]store.Employee, []string, e
 	return out, warns, nil
 }
 
-func write(sheetName string, widths []float64, rows [][]any) ([]byte, error) {
+type table struct {
+	name   string
+	widths []float64
+	rows   [][]any
+}
+
+func write(tables ...table) ([]byte, error) {
 	f := excelize.NewFile()
 	defer f.Close()
-	if err := f.SetSheetName("Sheet1", sheetName); err != nil {
+	if err := f.SetSheetName("Sheet1", tables[0].name); err != nil {
 		return nil, err
 	}
+	for _, t := range tables {
+		if _, err := f.NewSheet(t.name); err != nil { // คืนแผ่นเดิมถ้ามีอยู่แล้ว
+			return nil, err
+		}
+		if err := fill(f, t.name, t.widths, t.rows); err != nil {
+			return nil, err
+		}
+	}
+	var buf bytes.Buffer
+	err := f.Write(&buf)
+	return buf.Bytes(), err
+}
+
+func fill(f *excelize.File, sheetName string, widths []float64, rows [][]any) error {
 	for i, r := range rows {
 		cell, _ := excelize.CoordinatesToCellName(1, i+1)
 		if err := f.SetSheetRow(sheetName, cell, &r); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	for i, w := range widths {
 		col, _ := excelize.ColumnNumberToName(i + 1)
 		if err := f.SetColWidth(sheetName, col, col, w); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	style, err := f.NewStyle(&excelize.Style{Font: &excelize.Font{Bold: true, Color: "FFFFFF"}, Fill: excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"0D3B33"}}})
+	style, err := f.NewStyle(&excelize.Style{Font: &excelize.Font{Bold: true, Color: "FFFFFF"}, Fill: excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"5B1A74"}}})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	last, _ := excelize.CoordinatesToCellName(len(widths), 1)
-	if err := f.SetCellStyle(sheetName, "A1", last, style); err != nil {
-		return nil, err
-	}
-	var buf bytes.Buffer
-	err = f.Write(&buf)
-	return buf.Bytes(), err
+	return f.SetCellStyle(sheetName, "A1", last, style)
 }
 
 func Template() ([]byte, error) {
-	return write("รายชื่อพนักงาน", []float64{16, 32, 24, 24}, [][]any{
+	return write(table{"รายชื่อพนักงาน", []float64{16, 32, 24, 24}, [][]any{
 		{"รหัสพนักงาน", "ชื่อ-สกุล", "แผนก", "ตำแหน่ง"},
 		{"000001", "ตัวอย่าง ใจดี", "แผนกตัวอย่าง", "ลบแถวนี้ก่อนใช้งาน"},
-	})
+	}})
 }
 
-func Winners(list []store.Winner) ([]byte, error) {
+func Winners(list []store.Winner, chain []store.Link) ([]byte, error) {
 	rows := [][]any{{"ลำดับ", "รางวัล", "รหัสพนักงาน", "ชื่อ-สกุล", "แผนก", "ตำแหน่ง", "สถานะ", "เวลาที่จับ", "ลงชื่อผู้รับ"}}
 	for i, w := range list {
 		rows = append(rows, []any{i + 1, w.Prize, w.Code, w.Name, w.Department, w.Position, store.StatusLabel(w.Status), w.DrawnAt, ""})
 	}
-	return write("ผลรางวัล", []float64{8, 32, 16, 32, 24, 24, 18, 27, 28}, rows)
+	links := [][]any{{"ลำดับ", "รหัสผู้จับ", "ผู้จับ", "รหัสผู้ได้รางวัล", "ผู้ได้รางวัล", "แผนก", "เวลาที่จับ", "ลงชื่อผู้รับ"}}
+	for i, l := range chain {
+		links = append(links, []any{i + 1, l.Drawer.Code, l.Drawer.Name, l.Winner.Code, l.Winner.Name, l.Winner.Department, l.DrawnAt, ""})
+	}
+	return write(
+		table{"รางวัลพิเศษ", []float64{8, 32, 16, 32, 24, 24, 18, 27, 28}, rows},
+		table{"รางวัลธรรมดา", []float64{8, 16, 32, 18, 32, 24, 27, 28}, links},
+	)
 }
