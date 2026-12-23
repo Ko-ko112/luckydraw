@@ -4,6 +4,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { imageUrl, num, type Snapshot, type Winner } from "@/lib/api";
 import { fanfare, setSound } from "@/lib/sound";
 import { useStage } from "@/lib/useStage";
+import Festive from "./Festive";
 import Lever from "./Lever";
 import Slots from "./Slots";
 
@@ -121,6 +122,7 @@ export default function Stage({ controls, onPick }: { onPick?: (w: Winner) => vo
 
   return (
     <main className={`stage ${phase !== "idle" && prize ? "with-lever" : ""}`}>
+      <Festive calm={phase === "rolling" || settling} />
       {!controls && phase !== "idle" && prize && <Lever rolling={phase === "rolling"} />}
       <header className="stage-head">
         {phase !== "idle" && <h1>{settings.title} <span>{settings.subtitle}</span></h1>}

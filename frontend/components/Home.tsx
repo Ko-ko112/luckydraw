@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import Festive from "@/components/Festive";
 import { useStage } from "@/lib/useStage";
 
 const MODES = [
@@ -11,6 +12,7 @@ export default function Home() {
   const { snap, online } = useStage(10_000);
   return (
     <main className="play flex flex-col items-center justify-center gap-[2.5em] p-[1.5em] text-center">
+      <Festive />
       <header>
         <p className="text-[1.6em] font-semibold text-gold">การไฟฟ้าส่วนภูมิภาค</p>
         <h1 className="font-display text-[clamp(2em,8vw,5em)] leading-normal">{snap?.settings.title ?? "งานเลี้ยงปีใหม่ ฝลส."}</h1>

@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import Festive from "@/components/Festive";
 import { api, type ApiError } from "@/lib/api";
 
 /** ถามรหัสงานก่อนเข้าหน้าเล่น ถ้า backend ไม่ได้ตั้ง PLAY_CODE จะผ่านทันที */
@@ -21,6 +22,7 @@ export default function PlayGate({ children }: { children: React.ReactNode }) {
   if (state === "in") return children;
   return (
     <main className="play flex flex-col items-center justify-center gap-[1.5em] p-[1.5em] text-center">
+      <Festive />
       <p className="text-[1.6em] font-semibold text-gold">การไฟฟ้าส่วนภูมิภาค</p>
       {state === "check" ? <p>กำลังโหลด…</p> : state === "down" ? (
         <>

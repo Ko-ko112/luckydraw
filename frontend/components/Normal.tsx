@@ -2,11 +2,13 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, num, time, type Chain, type Link as Draw, type NameTag, type Person } from "@/lib/api";
-import { setSound, tick } from "@/lib/sound";
+import { setSound } from "@/lib/sound";
 import { useStage } from "@/lib/useStage";
-import { calm, celebrate, Name } from "./Stage";
+import DrawBox from "./DrawBox";
+import Festive from "./Festive";
+import { celebrate, Name } from "./Stage";
 
-const ROLL_MS = 2600;
+const ROLL_MS = 3000;
 
 function Search({ first, onPick, onCancel }: { first: boolean; onPick: (p: Person) => void; onCancel?: () => void }) {
   const [q, setQ] = useState("");
@@ -58,16 +60,6 @@ function Search({ first, onPick, onCancel }: { first: boolean; onPick: (p: Perso
   );
 }
 
-function RollingName({ names }: { names: NameTag[] }) {
-  const [i, setI] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => { setI((n) => n + 1); tick(); }, calm() ? 700 : 80);
-    return () => clearInterval(t);
-  }, []);
-  const n = names[i % (names.length || 1)];
-  return <div className="ticket rolling w-full" aria-hidden><b>{n?.name ?? "…"}</b></div>;
-}
-
 export default function Normal() {
   const { snap, online } = useStage();
   const [chain, setChain] = useState<Chain | null>(null);
@@ -81,7 +73,7 @@ export default function Normal() {
   const busy = useRef(false);
 
   const load = useCallback(async () => {
-    if (busy.current) return; // ระหว่างชื่อวิ่งห้ามอัปเดตประวัติ เพราะจะเฉลยก่อน
+    if (busy.current) return; // ระหว่างกำลังจับห้ามอัปเดตประวัติ เพราะจะเฉลยก่อน
     try {
       const c = await api<Chain>("/chain");
       if (!busy.current) setChain(c);
@@ -120,7 +112,8 @@ export default function Normal() {
   const done = chain?.remaining === 0;
   return (
     <main className="play flex flex-col lg:h-dvh lg:flex-row">
-      <section className="flex min-w-0 flex-1 flex-col p-[1.5em]">
+      <section className="relative flex min-w-0 flex-1 flex-col overflow-x-clip p-[1.5em]">
+        <Festive low calm={rolling} />
         <header className="flex items-start justify-between gap-[1em]">
           <Link href="/" className="underline underline-offset-4">หน้าแรก</Link>
           <h1 className="text-center font-display text-[1.6em] leading-normal">รางวัลธรรมดา</h1>
@@ -133,7 +126,7 @@ export default function Normal() {
           : rolling ? (
             <>
               <p className="text-[1.5em]"><strong>{drawer?.name}</strong> กำลังจับ</p>
-              <RollingName names={names} />
+              <DrawBox names={names} ms={ROLL_MS} />
             </>
           ) : !done && (searching || !drawer) ? (
             <Search first={!drawer} onPick={(p) => { setPicked(p); setSearching(false); setShown(null); setError(""); }} onCancel={drawer ? () => setSearching(false) : undefined} />
@@ -142,7 +135,7 @@ export default function Normal() {
               {result ? (
                 <>
                   <p className="text-[1.5em]" aria-live="polite"><strong>{result.drawer.name}</strong> จับได้</p>
-                  <div key={result.id} className="ticket reveal w-full"><Name text={result.winner.name} /></div>
+                  <div key={result.id} className="unfold"><div className="ticket"><Name text={result.winner.name} /></div></div>
                 </>
               ) : !done && drawer && (
                 <>
@@ -152,7 +145,7 @@ export default function Normal() {
               )}
               {done ? <p className="font-display text-[2em] leading-normal">จับครบทุกคนแล้ว</p> : (
                 <div className="flex flex-wrap justify-center gap-[0.8em]">
-                  <button autoFocus className="play-btn text-[1.6em]" onClick={draw}>{result ? "จับคนต่อไป" : "จับรางวัล"}</button>
+                  <button autoFocus className="play-btn invite text-[1.6em]" onClick={draw}>{result ? "จับคนต่อไป" : "จับรางวัล"}</button>
                   <button className="play-btn quiet" onClick={() => setSearching(true)}>เปลี่ยนผู้จับ</button>
                 </div>
               )}

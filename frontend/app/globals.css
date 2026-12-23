@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* ธีมการไฟฟ้าส่วนภูมิภาค ม่วง-ทอง: ถ้ามีรหัสสี CI ทางการ แก้ brand และ gold ที่นี่
-   สีที่อยู่นอกไฟล์นี้: layout.tsx, icon.svg, พลุใน Stage.tsx และหัวตาราง Excel ใน sheet.go */
+   สีที่อยู่นอกไฟล์นี้: layout.tsx, icon.svg, Festive.tsx, พลุใน Stage.tsx และหัวตาราง Excel ใน sheet.go */
 @theme {
   --color-brand: #5b1a74;
   --color-brand-deep: #2f0b40;
@@ -52,6 +52,11 @@ button:not(:disabled) { cursor: pointer; }
 .stage-head h1 { font-family: var(--font-display); font-size: calc(var(--u) * 1.8); line-height: 1.5; }
 .stage-head span { color: var(--color-gold); }
 
+/* พื้นหลังเคลื่อนไหว อยู่เหนือสีพื้นแต่หลังเนื้อหาทั้งหมด */
+.play, .stage { isolation: isolate; }
+.festive { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
+section > .festive { position: absolute; }
+
 /* ---------- หน้าเล่น: เต็มจอบนโปรเจกเตอร์ และเลื่อนได้บนมือถือ ---------- */
 .play {
   min-height: 100dvh;
@@ -70,6 +75,7 @@ button:not(:disabled) { cursor: pointer; }
   color: var(--color-brand-deep);
 }
 .play-btn:hover { background: #ffcd55; }
+.play-btn:not(:disabled):active { transform: scale(0.95); }
 .play-btn:disabled { opacity: 0.5; }
 .play-btn.quiet { background: none; color: inherit; box-shadow: inset 0 0 0 1.5px currentColor; }
 .play-btn.quiet:hover { background: #ffffff1a; }
@@ -96,6 +102,36 @@ button:not(:disabled) { cursor: pointer; }
 .ticket.out { opacity: 0.4; }
 .ticket.out b { text-decoration: line-through; }
 .ticket.rolling b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* กล่องจับฉลากของรางวัลธรรมดา ลำดับเวลาทั้งหมดอิง --ms จาก DrawBox.tsx */
+.draw-box { --rise: calc(var(--ms) * 0.72); position: relative; height: 18.5em; width: 100%; }
+.box-shake { position: absolute; left: 50%; bottom: 0; width: 13em; height: 8em; margin-left: -6.5em; }
+.box-back, .box-front { position: absolute; inset: 0; }
+.box-back { inset: -1.3em 0 auto; height: 2.6em; border-radius: 50%; background: #1d0629; box-shadow: inset 0 0 0 0.25em #a8740a; }
+.box-front {
+  display: grid;
+  place-items: center;
+  border-radius: 0 0 1em 1em;
+  background: linear-gradient(90deg, #a8740a, var(--color-gold) 25%, #ffe49a 50%, var(--color-gold) 75%, #a8740a);
+  box-shadow: 0 1em 2em #0006;
+  /* ขอบบนเว้าเป็นปากกล่องกลม */
+  mask: radial-gradient(ellipse 50% 1.3em at 50% 0, #0000 98%, #000);
+}
+.box-front svg { width: 4em; padding: 0.7em; border-radius: 50%; background: var(--color-brand); fill: var(--color-gold); }
+.slip, .slip-lucky {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  border-radius: 0.2em;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  box-shadow: 0 0.2em 0.6em #0004;
+}
+.slip { max-width: 11em; padding: 0.25em 0.8em; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; }
+.slip-lucky { width: 7em; height: 2.8em; background: linear-gradient(100deg, var(--color-gold), #fff3cf 45%, var(--color-gold)); transform: translate(-50%, 0.5em); opacity: 0; }
+
+/* ฉลากผู้โชคดีคลี่ออก มีรัศมีทองหมุนอยู่ด้านหลัง */
+.unfold { position: relative; width: 100%; }
 
 /* เลือกคนที่ไม่อยู่ */
 .ticket.pick { background: #ffe7ae; cursor: pointer; }
@@ -178,4 +214,49 @@ button.lever:disabled { opacity: 0.55; }
 @media (prefers-reduced-motion: no-preference) {
   .ticket.reveal { animation: reveal 0.55s cubic-bezier(0.2, 1.3, 0.4, 1) backwards; }
   @keyframes reveal { from { opacity: 0; transform: scaleY(0.1); } }
+
+  .invite { animation: invite 2.2s ease-in-out infinite; }
+  @keyframes invite { 50% { box-shadow: 0 0 0 0.35em #f7b9242e, 0 0 1.6em 0.3em #f7b92466; } }
+
+  .draw-box { animation: box-in 0.35s cubic-bezier(0.2, 1.5, 0.4, 1) backwards; }
+  @keyframes box-in { from { opacity: 0; transform: translateY(2em) scale(0.8); } }
+  .box-shake { transform-origin: 50% 100%; animation: box-shake 0.36s linear 0.25s infinite, box-hop 0.3s ease-out var(--rise) 1; }
+  @keyframes box-shake { 20% { transform: rotate(-4deg) translateY(-0.25em); } 45% { transform: rotate(3.4deg); } 70% { transform: rotate(-2.6deg) translateY(-0.35em); } }
+  /* เริ่มทีหลังจึงชนะท่าเขย่า: กล่องหยุดนิ่งแล้วยุบส่งฉลากขึ้น */
+  .box-shake { animation-iteration-count: 6, 1; }
+  @keyframes box-hop { 40% { transform: scale(1.1, 0.86); } }
+  .slip { animation: slip 0.9s linear backwards; }
+  @keyframes slip {
+    0% { opacity: 0; transform: translate(-50%, 1em) scale(0.3); animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1); }
+    12% { opacity: 1; }
+    48% { opacity: 1; transform: translate(calc(-50% + var(--x) * 0.62), var(--y)) rotate(calc(var(--turn) * 0.5)); animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6); }
+    85% { opacity: 1; }
+    100% { opacity: 0; transform: translate(calc(-50% + var(--x)), 3em) rotate(var(--turn)); }
+  }
+  .slip-lucky { animation: lucky calc(var(--ms) - var(--rise)) cubic-bezier(0.2, 1.1, 0.4, 1) var(--rise) forwards; }
+  @keyframes lucky {
+    15% { opacity: 1; }
+    to { opacity: 1; transform: translate(-50%, -7em) scale(1.25); box-shadow: 0 0 3em 0.8em #f7b924a6; }
+  }
+
+  .unfold .ticket { animation: unfold 0.65s cubic-bezier(0.25, 1.15, 0.4, 1) backwards; }
+  @keyframes unfold { from { transform: scale(0.14, 0.55); background: var(--color-gold); } }
+  .unfold .ticket b { animation: name-in 0.45s ease-out 0.3s backwards; }
+  @keyframes name-in { from { opacity: 0; transform: translateY(0.3em); } }
+  .unfold::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    left: 50%;
+    top: 50%;
+    width: 46em;
+    height: 46em;
+    margin: -23em;
+    border-radius: 50%;
+    background: repeating-conic-gradient(#f7b92440 0 9deg, #0000 9deg 24deg);
+    mask: radial-gradient(#000 15%, #0000 68%);
+    animation: rays 16s linear infinite, rays-in 0.8s ease-out backwards;
+  }
+  @keyframes rays { to { transform: rotate(1turn); } }
+  @keyframes rays-in { from { opacity: 0; scale: 0.3; } }
 }
