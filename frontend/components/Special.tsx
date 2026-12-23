@@ -93,7 +93,7 @@ function Controls({ snap, finish, act, settle }: { snap: Snapshot; finish: (() =
               <p className="text-[1.3em] font-semibold text-gold">{call}</p>
             </>
           ) : <p>{prize.drawn >= prize.quantity ? "จับรางวัลนี้ครบแล้ว" : "ไม่มีผู้มีสิทธิ์เหลือแล้ว"}</p>}
-          {phase === "revealed" && present.length > 0 && <button className="play-btn quiet" disabled={busy} onClick={() => setSkipping(true)}>ข้ามรายชื่อ (ไม่อยู่)</button>}
+          {phase === "revealed" && present.length > 0 && <button className="play-btn quiet" disabled={busy} onClick={() => setSkipping(true)}>ข้ามรายชื่อ (ไม่อยู่/สูงกว่าระดับ 8)</button>}
           <button className="play-btn quiet" disabled={busy} onClick={() => select(0)}>เลือกรางวัลอื่น</button>
         </>
       )}
