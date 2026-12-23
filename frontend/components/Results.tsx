@@ -1,6 +1,7 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, num, type Chain, type Winner } from "@/lib/api";
+import { spinMs } from "@/lib/slot";
 import { useStage } from "@/lib/useStage";
 
 export default function Results() {
@@ -9,14 +10,24 @@ export default function Results() {
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
 
+  const phase = useRef<string | null>(null);
+  const holdUntil = useRef(0);
+
   useEffect(() => {
     if (!snap) return;
+    // รอวงล้อบนเวทีหยุดครบก่อน หน้านี้จะได้ไม่เฉลยก่อนเวที
+    if (phase.current === "rolling" && snap.phase === "revealed") holdUntil.current = Date.now() + spinMs(snap.count);
+    phase.current = snap.phase;
+    const load = () => {
     Promise.all([api<Winner[]>("/results"), api<Chain>("/chain")]).then(([special, chain]) => {
       const normal = chain.links.map((l): Winner => ({
         ...l.winner, id: -l.id, prizeId: 0, prize: "รางวัลธรรมดา", position: "", status: "won", drawnAt: l.drawnAt,
       }));
       setList([...special, ...normal]); setError("");
     }, (e: Error) => setError(e.message));
+    };
+    const t = setTimeout(load, Math.max(0, holdUntil.current - Date.now()));
+    return () => clearTimeout(t);
   }, [snap]);
 
   const groups = useMemo(() => {

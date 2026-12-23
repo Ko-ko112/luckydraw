@@ -128,6 +128,9 @@ func TestFullFlow(t *testing.T) {
 	c.json("DELETE", "/api/chain/1", "", 200)
 	c.json("PATCH", "/api/winners/1", `{"status":"received"}`, 200)
 	c.json("PATCH", "/api/winners/1", `{"status":"x"}`, 409)
+	guest.json("POST", "/api/draw/skip", `{"winnerId":1}`, 409) // รับรางวัลแล้ว
+	guest.json("POST", "/api/draw/skip", `{"winnerId":2}`, 200)
+	guest.json("PATCH", "/api/winners/2", `{"status":"cancelled"}`, 401)
 	if b := c.json("GET", "/api/winners/export", "", 200); !bytes.HasPrefix(b, []byte("PK")) {
 		t.Fatal("not xlsx")
 	}

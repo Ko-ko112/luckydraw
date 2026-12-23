@@ -56,6 +56,9 @@ func New(ctx context.Context, st *store.Store, password string) http.Handler {
 	type startReq struct {
 		Count int `json:"count"`
 	}
+	type skipReq struct {
+		WinnerID int64 `json:"winnerId"`
+	}
 	type chainReq struct {
 		DrawerID int64 `json:"drawerId"`
 		After    int64 `json:"after"`
@@ -82,6 +85,7 @@ func New(ctx context.Context, st *store.Store, password string) http.Handler {
 	mux.HandleFunc("POST /api/draw/start", body(s, func(_ int64, v startReq) error { return st.StartDraw(v.Count) }))
 	mux.HandleFunc("POST /api/draw/stop", s.action(st.StopDraw))
 	mux.HandleFunc("POST /api/draw/cancel", s.action(st.CancelDraw))
+	mux.HandleFunc("POST /api/draw/skip", body(s, func(_ int64, v skipReq) error { return st.SkipWinner(v.WinnerID) }))
 	mux.HandleFunc("GET /api/uploads/{file}", s.image)
 	mux.HandleFunc("POST /api/auth/login", s.login)
 

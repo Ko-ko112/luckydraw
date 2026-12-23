@@ -1,14 +1,16 @@
 "use client";
 import confetti from "canvas-confetti";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, imageUrl, num, type NameTag, type Snapshot } from "@/lib/api";
-import { fanfare, setSound, tick } from "@/lib/sound";
+import { imageUrl, num, type Snapshot, type Winner } from "@/lib/api";
+import { fanfare, setSound } from "@/lib/sound";
 import { useStage } from "@/lib/useStage";
+import Lever from "./Lever";
+import Slots from "./Slots";
 
 export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** จัดคอลัมน์ตามจำนวนคน แล้วย่อตัวอักษรจนฉลากทุกใบพอดีพื้นที่จริงบนจอ */
-function Tickets({ count, children }: { count: number; children: React.ReactNode }) {
+function Tickets({ count, refit, children }: { count: number; refit?: unknown; children: React.ReactNode }) {
   const grid = useRef<HTMLDivElement>(null);
   const cols = count === 1 ? 1 : count <= 4 ? 2 : count <= 12 ? 3 : count <= 24 ? 4 : 5;
 
@@ -20,7 +22,7 @@ function Tickets({ count, children }: { count: number; children: React.ReactNode
       const room = box.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
       const used = () =>
         [...box.children].reduce((sum, c) => sum + (c as HTMLElement).offsetHeight, 0) + parseFloat(style.rowGap) * (box.children.length - 1);
-      const tooWide = () => [...el.querySelectorAll(".ticket:not(.rolling) b")].some((c) => c.scrollWidth > c.clientWidth);
+      const tooWide = () => [...el.querySelectorAll(".ticket b")].some((c) => c.scrollWidth > c.clientWidth);
       let size = count === 1 ? 5.6 : 3.2;
       do {
         el.style.setProperty("--s", `calc(var(--u) * ${size})`);
@@ -32,7 +34,7 @@ function Tickets({ count, children }: { count: number; children: React.ReactNode
     watch.observe(box);
     void document.fonts.ready.then(fit);
     return () => watch.disconnect();
-  }, [count]);
+  }, [count, refit]);
 
   return (
     <div
@@ -53,45 +55,24 @@ export const Name = ({ text }: { text: string }) => (
   <b>{text.split(" ").map((word, i) => <Fragment key={i}>{i > 0 && " "}<span>{word}</span></Fragment>)}</b>
 );
 
-function Rolling({ count }: { count: number }) {
-  const [names, setNames] = useState<NameTag[]>([]);
-  const [step, setStep] = useState(0);
+const isOut = (w: Winner) => w.status === "forfeited" || w.status === "cancelled";
 
-  useEffect(() => {
-    api<NameTag[]>("/stage/names").then(setNames, () => {});
-  }, []);
-  useEffect(() => {
-    const t = setInterval(() => {
-      setStep((s) => s + 1);
-      tick();
-    }, calm() ? 700 : 80);
-    return () => clearInterval(t);
-  }, []);
-
-  return (
-    <Tickets count={count}>
-      {Array.from({ length: count }, (_, i) => {
-        const n = names[(step * 7 + i * 13) % (names.length || 1)];
-        return (
-          <div key={i} className="ticket rolling" aria-hidden>
-            <b>{n?.name ?? "…"}</b>
-          </div>
-        );
-      })}
-    </Tickets>
-  );
-}
-
-function Winners({ snap }: { snap: Snapshot }) {
+function Winners({ snap, onPick }: { snap: Snapshot; onPick?: (w: Winner) => void }) {
   const step = Math.min(0.25, 2.5 / snap.winners.length);
   return (
-    <Tickets count={snap.winners.length}>
+    <Tickets count={snap.winners.length} refit={snap.winners.filter(isOut).length}>
       {snap.winners.map((w, i) => {
-        const out = w.status === "forfeited" || w.status === "cancelled";
+        const out = isOut(w);
+        // คง element เดิมไว้ทุกสถานะ ไม่เช่นนั้นแอนิเมชันเปิดฉลากจะเล่นซ้ำ
+        const pick = onPick && w.status === "won" ? {
+          role: "button", tabIndex: 0, "aria-label": `ข้าม ${w.name}`,
+          onClick: () => onPick(w),
+          onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(w); } },
+        } : null;
         return (
-          <div key={w.id} className={`ticket reveal ${out ? "out" : ""}`} style={{ animationDelay: `${i * step}s` }}>
+          <div key={w.id} {...pick} className={`ticket reveal ${out ? "out" : ""} ${pick ? "pick" : ""}`} style={{ animationDelay: `${i * step}s` }}>
             <Name text={w.name} />
-            {out && <small>สละสิทธิ์</small>}
+            {out && <small>ไม่อยู่ / สละสิทธิ์</small>}
           </div>
         );
       })}
@@ -112,16 +93,21 @@ export function celebrate() {
   frame();
 }
 
-export default function Stage({ controls }: { controls?: (snap: Snapshot) => React.ReactNode }) {
+export default function Stage({ controls, onPick }: { onPick?: (w: Winner) => void; controls?: (snap: Snapshot, skip: (() => void) | null) => React.ReactNode }) {
   const { snap, online } = useStage();
   const [sound, toggle] = useState(false);
   const last = useRef<string | null>(null);
+  // วงล้อยังหมุนต่อหลังได้ผลแล้ว จนกว่าจะหยุดครบทุกช่อง
+  const [spinning, setSpinning] = useState(false);
 
   useEffect(() => {
     if (!snap) return;
     // ฉลองเฉพาะตอนเปลี่ยนจากสุ่มเป็นประกาศผล ไม่ใช่ตอนรีเฟรชหน้า
-    if (last.current === "rolling" && snap.phase === "revealed") celebrate();
-    else if (snap.phase !== "revealed") confetti.reset();
+    if (snap.phase === last.current) return;
+    if (snap.phase === "rolling") setSpinning(!calm());
+    else if (snap.phase !== "revealed") setSpinning(false);
+    else if (last.current === "rolling" && calm()) celebrate();
+    if (snap.phase !== "revealed") confetti.reset();
     last.current = snap.phase;
   }, [snap]);
 
@@ -129,10 +115,13 @@ export default function Stage({ controls }: { controls?: (snap: Snapshot) => Rea
     return <main className="stage place-items-center text-2xl"><span /> {online ? "กำลังเชื่อมต่อ…" : "เชื่อมต่อ backend ไม่ได้ กำลังลองใหม่…"}</main>;
 
   const { phase, prize, settings } = snap;
+  const settling = phase === "revealed" && spinning;
+  const finish = () => { setSpinning(false); celebrate(); };
   const big = (n: number) => ({ fontSize: `calc(var(--u) * ${n})`, lineHeight: 1.45 });
 
   return (
-    <main className="stage">
+    <main className={`stage ${phase !== "idle" && prize ? "with-lever" : ""}`}>
+      {!controls && phase !== "idle" && prize && <Lever rolling={phase === "rolling"} />}
       <header className="stage-head">
         {phase !== "idle" && <h1>{settings.title} <span>{settings.subtitle}</span></h1>}
       </header>
@@ -166,16 +155,17 @@ export default function Stage({ controls }: { controls?: (snap: Snapshot) => Rea
         ) : (
           <>
             <div className="shrink-0 text-center" aria-live="polite">
-              <p style={big(1.7)} className="font-semibold text-gold">{phase === "rolling" ? "กำลังสุ่มผู้โชคดี" : "ขอแสดงความยินดี"}</p>
+              <p style={big(1.7)} className="font-semibold text-gold">{phase === "rolling" || settling ? "กำลังสุ่มผู้โชคดี" : "ขอแสดงความยินดี"}</p>
               <h2 style={big(3.2)} className="font-display">{prize.name}</h2>
             </div>
-            {phase === "rolling" ? <Rolling count={snap.count} /> : <Winners snap={snap} />}
+            {spinning ? <Tickets key={snap.count} count={snap.count}><Slots count={snap.count} winners={snap.winners} onDone={finish} /></Tickets>
+              : phase === "rolling" ? <p style={big(3)}>…</p> : <Winners snap={snap} onPick={onPick} />}
           </>
         )}
       </section>
 
       <footer>
-        {controls?.(snap)}
+        {controls?.(snap, settling ? finish : null)}
         <div className="flex items-center justify-between" style={{ padding: "calc(var(--u) * 1) calc(var(--u) * 2)", fontSize: "max(12px, calc(var(--u) * 1.1))" }}>
         <span>{online ? `จับแล้ว ${num(snap.drawn)} จาก ${num(snap.prizes)} รางวัล` : "การเชื่อมต่อหลุด กำลังต่อใหม่…"}</span>
         <span className="flex gap-4 opacity-60 hover:opacity-100 focus-within:opacity-100">

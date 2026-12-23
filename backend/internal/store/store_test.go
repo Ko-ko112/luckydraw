@@ -119,6 +119,23 @@ func TestForfeitAndCancel(t *testing.T) {
 	}
 }
 
+func TestSkipAbsentWinner(t *testing.T) {
+	s, id := setup(t, 4, 2)
+	old := draw(t, s, 1)[0]
+	round := draw(t, s, 1)[0]
+	refused(t, s.SkipWinner(old.ID)) // ไม่ได้อยู่บนจอแล้ว
+	must(t, s.SkipWinner(round.ID))
+	refused(t, s.SkipWinner(round.ID)) // กดซ้ำ
+	next := draw(t, s, 1)[0]
+	if next.Code == round.Code || next.Code == old.Code {
+		t.Fatalf("%s drawn again", next.Code)
+	}
+	must(t, s.SetWinnerStatus(next.ID, "received"))
+	refused(t, s.SkipWinner(next.ID))
+	must(t, s.SelectPrize(id))
+	refused(t, s.SkipWinner(next.ID))
+}
+
 func TestInactiveIsExcluded(t *testing.T) {
 	s, _ := setup(t, 3, 3)
 	es, err := s.Employees()

@@ -26,6 +26,18 @@ function note(freq: number, at: number, length: number, volume: number, type: Os
 
 export const tick = () => note(620 + Math.random() * 260, 0, 0.05, 0.08, "square");
 
+/** ดึงคันโยก */
+export function clunk() {
+  note(130, 0, 0.18, 0.3, "square");
+  note(85, 0.09, 0.25, 0.3, "square");
+}
+
+/** วงล้อหยุดหนึ่งช่อง */
+export function land() {
+  note(880, 0, 0.4, 0.2, "triangle");
+  note(1320, 0.07, 0.5, 0.14, "triangle");
+}
+
 export function fanfare() {
   [523, 659, 784, 1047].forEach((f, i) => note(f, i * 0.13, 0.35, 0.2, "triangle"));
   [523, 659, 784, 1047].forEach((f) => note(f, 0.55, 1.6, 0.13, "triangle"));

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"math/big"
+	"slices"
 	"strings"
 )
 
@@ -343,33 +344,57 @@ func (s *Store) SetWinnerStatus(id int64, status string) error {
 	if statusLabel[status] == "" {
 		return conflict("สถานะไม่ถูกต้อง")
 	}
+	return s.tx(func(t *sql.Tx) error { return setStatus(t, id, status) })
+}
+
+// SkipWinner ข้ามผู้โชคดีที่ไม่อยู่ในงาน ใช้จากหน้าเล่นได้โดยไม่ต้องเข้าสู่ระบบ
+// จึงจำกัดเฉพาะคนที่กำลังประกาศอยู่บนจอและยังไม่ได้รับรางวัล
+func (s *Store) SkipWinner(id int64) error {
 	return s.tx(func(t *sql.Tx) error {
-		list, err := queryWinners(t, `WHERE w.id=?`, id)
+		st, err := readStage(t)
 		if err != nil {
 			return err
 		}
-		if len(list) == 0 {
-			return notFound("ไม่พบผลรางวัล")
+		if st.Phase != PhaseRevealed || !slices.Contains(st.WinnerIDs, id) {
+			return conflict("ข้ามได้เฉพาะรายชื่อที่กำลังประกาศบนจอ")
 		}
-		w := list[0]
-		if w.Status == status {
-			return nil
-		}
-		if w.Status == "cancelled" {
-			return conflict("ผลนี้ถูกยกเลิกแล้ว แก้ไขไม่ได้")
-		}
-		if w.Status == "forfeited" && status != "cancelled" {
-			p, err := getPrize(t, w.PrizeID)
-			if err != nil {
-				return err
-			}
-			if p.Drawn >= p.Quantity {
-				return conflict("รางวัลนี้ถูกจับแทนครบแล้ว คืนผลให้คนเดิมไม่ได้")
-			}
-		}
-		if _, err := t.Exec(`UPDATE winners SET status=? WHERE id=?`, status, id); err != nil {
+		var status string
+		if err := t.QueryRow(`SELECT status FROM winners WHERE id=?`, id).Scan(&status); err != nil {
 			return err
 		}
-		return logAudit(t, "winner.status", "%s %s [%s]: %s → %s", w.Code, w.Name, w.Prize, statusLabel[w.Status], statusLabel[status])
+		if status != "won" {
+			return conflict("รายชื่อนี้รับรางวัลหรือถูกข้ามไปแล้ว")
+		}
+		return setStatus(t, id, "forfeited")
 	})
+}
+
+func setStatus(t *sql.Tx, id int64, status string) error {
+	list, err := queryWinners(t, `WHERE w.id=?`, id)
+	if err != nil {
+		return err
+	}
+	if len(list) == 0 {
+		return notFound("ไม่พบผลรางวัล")
+	}
+	w := list[0]
+	if w.Status == status {
+		return nil
+	}
+	if w.Status == "cancelled" {
+		return conflict("ผลนี้ถูกยกเลิกแล้ว แก้ไขไม่ได้")
+	}
+	if w.Status == "forfeited" && status != "cancelled" {
+		p, err := getPrize(t, w.PrizeID)
+		if err != nil {
+			return err
+		}
+		if p.Drawn >= p.Quantity {
+			return conflict("รางวัลนี้ถูกจับแทนครบแล้ว คืนผลให้คนเดิมไม่ได้")
+		}
+	}
+	if _, err := t.Exec(`UPDATE winners SET status=? WHERE id=?`, status, id); err != nil {
+		return err
+	}
+	return logAudit(t, "winner.status", "%s %s [%s]: %s → %s", w.Code, w.Name, w.Prize, statusLabel[w.Status], statusLabel[status])
 }

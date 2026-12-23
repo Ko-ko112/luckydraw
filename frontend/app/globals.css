@@ -97,6 +97,84 @@ button:not(:disabled) { cursor: pointer; }
 .ticket.out b { text-decoration: line-through; }
 .ticket.rolling b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* เลือกคนที่ไม่อยู่ */
+.ticket.pick { background: #ffe7ae; cursor: pointer; }
+.ticket.pick:hover, .ticket.pick:focus-visible { background: var(--color-gold); }
+
+/* คันโยก: เว้นที่ด้านขวาของเวทีไว้ให้ ลูกบิดเคลื่อนจากบนลงล่างตาม --pull */
+.stage.with-lever { padding-right: max(72px, calc(var(--u) * 10)); }
+.lever {
+  --w: max(56px, calc(var(--u) * 7));
+  --arm: calc(var(--w) * 2.1);
+  --ease: transform 0.3s cubic-bezier(0.3, 1.4, 0.5, 1);
+  position: absolute;
+  right: max(8px, calc(var(--u) * 2));
+  top: 50%;
+  width: var(--w);
+  height: calc(var(--w) * 5);
+  margin-top: calc(var(--w) * -2.5);
+  touch-action: none;
+  user-select: none;
+}
+button.lever:not(:disabled) { cursor: grab; }
+button.lever.held { cursor: grabbing; --ease: none; }
+button.lever:disabled { opacity: 0.55; }
+.lever span { position: absolute; left: 50%; }
+.lever-base {
+  top: 50%;
+  width: calc(var(--w) * 0.62);
+  height: calc(var(--w) * 1.5);
+  transform: translate(-50%, -50%);
+  border-radius: calc(var(--w) * 0.2);
+  background: linear-gradient(90deg, #a8740a, var(--color-gold) 35%, #ffe49a 50%, var(--color-gold) 65%, #a8740a);
+  box-shadow: 0 calc(var(--w) * 0.08) calc(var(--w) * 0.2) #0006, inset 0 0 0 calc(var(--w) * 0.04) #ffffff59;
+}
+.lever-rod {
+  bottom: 50%;
+  width: calc(var(--w) * 0.2);
+  height: var(--arm);
+  margin-left: calc(var(--w) * -0.1);
+  border-radius: 99px;
+  background: linear-gradient(90deg, #77707f, #f4f1f7 45%, #77707f);
+  transform-origin: bottom;
+  transform: scaleY(calc(1 - 1.9 * var(--pull)));
+  transition: var(--ease);
+}
+.lever-ball {
+  top: calc(50% - var(--arm));
+  width: calc(var(--w) * 0.8);
+  height: calc(var(--w) * 0.8);
+  margin: calc(var(--w) * -0.4);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffb3a6, var(--color-danger) 40%, #7c1a0c);
+  box-shadow: 0 calc(var(--w) * 0.06) calc(var(--w) * 0.16) #0007;
+  transform: translateY(calc(1.9 * var(--arm) * var(--pull)));
+  transition: var(--ease);
+}
+
+/* วงล้อรางวัลพิเศษ: ความสูงแถว 1.7em ต้องตรงกับ ROW ใน Slots.tsx */
+.ticket.slot { padding: 0 1em; }
+.slot-window {
+  position: relative;
+  container-type: inline-size;
+  height: calc((1 + 2 * var(--peek)) * 1.7em);
+  overflow: hidden;
+  font-family: var(--font-display);
+}
+.slot-strip { position: absolute; inset: calc(var(--peek) * 1.7em) 0 auto; will-change: transform; }
+.slot-row { height: 1.7em; display: flex; align-items: center; justify-content: center; white-space: nowrap; }
+/* แถบทองกลางช่อง และเงาจางทับชื่อก่อนหน้ากับชื่อถัดไป */
+.slot-window::before { content: ""; position: absolute; inset: calc(var(--peek) * 1.7em) 0; background: #f7b92433; border-block: 0.05em solid var(--color-gold); }
+.slot-window::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  --edge: calc(var(--peek) * 1.7em);
+  background: linear-gradient(var(--color-paper), #fffaf080 var(--edge), #0000 var(--edge), #0000 calc(100% - var(--edge)), #fffaf080 calc(100% - var(--edge)), var(--color-paper));
+}
+.slot-window.landed::before { background: var(--color-gold); }
+.slot-window.landed::after { --veil: #fffaf0d9; background: linear-gradient(var(--color-paper), var(--veil) var(--edge), #0000 var(--edge), #0000 calc(100% - var(--edge)), var(--veil) calc(100% - var(--edge)), var(--color-paper)); }
+
 @media (prefers-reduced-motion: no-preference) {
   .ticket.reveal { animation: reveal 0.55s cubic-bezier(0.2, 1.3, 0.4, 1) backwards; }
   @keyframes reveal { from { opacity: 0; transform: scaleY(0.1); } }
